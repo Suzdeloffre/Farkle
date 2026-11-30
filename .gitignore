@@ -1,0 +1,19 @@
+# Android / Gradle build output and local settings
+.gradle/
+build/
+.idea/
+.kotlin/
+.cxx/
+.externalNativeBuild/
+captures/
+local.properties
+*.iml
+*.apk
+*.aab
+*.keystore
+*.jks
+.DS_Store
+
+# Template files from the Android starter project (not mine)
+CONTRIBUTING.md
+LICENSE
