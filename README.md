@@ -33,7 +33,7 @@ Jeu de dés inspiré de *Kingdom Come: Deliverance II*, en cours de refonte en *
 | Délai de 24 h par tour (rappel à 20 h, forfait à 24 h) et nettoyage automatique | ✅ Fait |
 | Version web installable (PWA) sur farkle-jeu.web.app | ✅ Fait |
 | Notifications web (clé Web Push) | ✅ Fait |
-| App Check (reCAPTCHA Enterprise) : intégré, en observation avant blocage | 🟡 En cours |
+| App Check (reCAPTCHA Enterprise) : blocage actif (99 % de requêtes vérifiées pendant l'observation) | ✅ Fait |
 
 ## Structure
 
@@ -100,7 +100,7 @@ Plusieurs joueurs (2 à 10) jouent à tour de rôle sur le même appareil. Avant
 
 ## App Check
 
-Chaque requête vers Firebase porte un jeton App Check (reCAPTCHA Enterprise sur le web) qui prouve qu'elle vient de la vraie appli. Phase actuelle : observation (les appels sans jeton sont seulement journalisés), avant d'activer le blocage pour Firestore, Authentication et `playMove`. En local, un jeton de debug est utilisé (à enregistrer dans la console Firebase → App Check).
+Chaque requête vers Firebase porte un jeton App Check (reCAPTCHA Enterprise sur le web) qui prouve qu'elle vient de la vraie appli. Après une phase d'observation (99 % de requêtes vérifiées), le blocage est actif : Firestore, Authentication et `playMove` refusent toute requête sans jeton valide. La clé d'API visible dans le code ne sert donc à rien en dehors du site. En local, un jeton de debug est utilisé (à enregistrer dans la console Firebase → App Check).
 
 ## Problèmes rencontrés et solutions
 

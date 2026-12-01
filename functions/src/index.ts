@@ -137,12 +137,10 @@ async function createGame(
  * Seul le joueur dont c'est le tour peut jouer (sauf abandon) ; tout coup
  * interdit est refusé sans rien modifier.
  */
-export const playMove = onCall(async (request) => {
+// App Check obligatoire : un appel qui ne vient pas de l'appli est refusé.
+export const playMove = onCall({ enforceAppCheck: true }, async (request) => {
   const uid = request.auth?.uid;
   if (!uid) throw new HttpsError('unauthenticated', 'Connexion requise.');
-  // App Check en observation : on note les appels sans jeton valide avant
-  // d'activer le blocage (enforceAppCheck: true).
-  if (!request.app) logger.warn('playMove sans jeton App Check', { uid });
   const data = (request.data ?? {}) as { gameId?: unknown; move?: unknown };
   const gameId = data.gameId;
   if (typeof gameId !== 'string' || gameId.length === 0 || gameId.includes('/')) {
