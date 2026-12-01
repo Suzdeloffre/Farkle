@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'fake_account_service.dart';
+import 'fake_online_service.dart';
 import 'fake_social_service.dart';
 
 Future<FakeAccountService> openApp(WidgetTester tester) async {
@@ -12,7 +13,11 @@ Future<FakeAccountService> openApp(WidgetTester tester) async {
   addTearDown(tester.view.reset);
   final accounts = FakeAccountService();
   await tester.pumpWidget(
-    FarkleApp(accounts: accounts, social: FakeSocialService()),
+    FarkleApp(
+      accounts: accounts,
+      social: FakeSocialService(),
+      online: FakeOnlineService(),
+    ),
   );
   await tester.pumpAndSettle();
   return accounts;

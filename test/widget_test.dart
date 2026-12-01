@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'fake_account_service.dart';
+import 'fake_online_service.dart';
 import 'fake_social_service.dart';
 
 /// Dés prévus à l'avance, pour des parties reproductibles.
@@ -25,6 +26,7 @@ Future<void> startGame(
     FarkleApp(
       accounts: FakeAccountService(),
       social: FakeSocialService(),
+      online: FakeOnlineService(),
       rollDie: dice.roll,
     ),
   );
@@ -45,7 +47,11 @@ DieLook lookOf(WidgetTester tester, int i) =>
 void main() {
   testWidgets('configuration : 2 à 10 joueurs', (tester) async {
     await tester.pumpWidget(
-      FarkleApp(accounts: FakeAccountService(), social: FakeSocialService()),
+      FarkleApp(
+        accounts: FakeAccountService(),
+        social: FakeSocialService(),
+        online: FakeOnlineService(),
+      ),
     );
     await tester.tap(find.text('Partie locale'));
     await tester.pumpAndSettle();

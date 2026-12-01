@@ -86,3 +86,40 @@ export function inviteNotice(
   }
   return null;
 }
+
+/** Notification après un coup en ligne : à qui de jouer, ou fin de partie. */
+export function gameNotice(
+  before: { current: string; status: string },
+  after: { current: string; status: string; winner: string | null; players: string[] },
+  actor: string,
+  gameId: string,
+  pseudoOf: (uid: string) => string,
+): Notice | null {
+  const opponent = after.players.find((p) => p !== actor)!;
+  const data = { screen: 'game', gameId };
+  if (after.status === 'finished') {
+    return {
+      to: opponent,
+      title: 'Partie terminée',
+      body: `${pseudoOf(actor)} a gagné la partie.`,
+      data,
+    };
+  }
+  if (after.status === 'abandoned') {
+    return {
+      to: opponent,
+      title: 'Victoire',
+      body: `${pseudoOf(actor)} a abandonné : vous gagnez la partie.`,
+      data,
+    };
+  }
+  if (before.current !== after.current) {
+    return {
+      to: after.current,
+      title: 'À vous de jouer',
+      body: `Votre tour contre ${pseudoOf(actor)}.`,
+      data,
+    };
+  }
+  return null;
+}

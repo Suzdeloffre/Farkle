@@ -1,0 +1,19 @@
+{
+  "_comment": "Cas de test partagés par les règles Dart (packages/farkle_rules) et TypeScript (functions/src/rules.ts) : les deux doivent donner les mêmes résultats.",
+  "score": [
+    [[], 0], [[1], 100], [[5], 50], [[1, 1, 5], 250], [[2, 3, 4, 6], 0],
+    [[1, 1, 1], 1000], [[2, 2, 2], 200], [[3, 3, 3], 300], [[4, 4, 4], 400],
+    [[5, 5, 5], 500], [[6, 6, 6], 600], [[4, 4, 4, 4], 800], [[4, 4, 4, 4, 4], 1600],
+    [[1, 1, 1, 1, 1, 1], 8000], [[2, 2, 2, 1, 5, 3], 350], [[5, 5, 5, 5], 1000],
+    [[6, 6, 6, 6, 6, 6], 4800], [[1, 5, 1, 5], 300]
+  ],
+  "hasScoringDie": [
+    [[2, 3, 4, 6, 2, 3], false], [[2, 3, 4, 6, 2, 2], true], [[2, 5], true],
+    [[], false], [[6, 6, 4, 4], false], [[1], true]
+  ],
+  "validSelection": [
+    [[1], true], [[5, 5], true], [[3, 3, 3], true], [[3, 3, 3, 3, 1], true],
+    [[], false], [[2], false], [[1, 2], false], [[3, 3], false], [[3, 3, 1], false],
+    [[1, 1, 1, 5], true], [[6, 6, 6, 6, 6, 6], true], [[5, 5, 5, 2], false]
+  ]
+}

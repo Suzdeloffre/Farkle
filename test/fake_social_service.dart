@@ -19,11 +19,19 @@ class FakeSocialService implements SocialService {
 
   void notify() => _changes.add(null);
 
-  Stream<T> _watch<T>(T Function() read) async* {
-    yield read();
-    await for (final _ in _changes.stream) {
-      yield read();
-    }
+  /// Valeur actuelle puis chaque changement (abonnement immédiat, pour ne
+  /// manquer aucun changement).
+  Stream<T> _watch<T>(T Function() read) {
+    StreamSubscription<void>? sub;
+    late final StreamController<T> c;
+    c = StreamController<T>(
+      onListen: () {
+        c.add(read());
+        sub = _changes.stream.listen((_) => c.add(read()));
+      },
+      onCancel: () => sub?.cancel(),
+    );
+    return c.stream;
   }
 
   String _other(String id) => id.split('_').firstWhere((u) => u != me);

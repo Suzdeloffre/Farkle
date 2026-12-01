@@ -257,3 +257,33 @@ describe('jetons de notification', () => {
     await assertFails(getDoc(doc(db('bob'), 'users/alice/fcmTokens/tok1')));
   });
 });
+
+describe('parties en ligne et historique', () => {
+  const game = { players: ['alice', 'bob'], status: 'active', current: 'alice', scores: { alice: 0, bob: 0 } };
+
+  test('lecture par les deux joueurs seulement', async () => {
+    await env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), 'games', 'g1'), game));
+    await assertSucceeds(getDoc(doc(db('alice'), 'games', 'g1')));
+    await assertSucceeds(getDocs(query(collection(db('bob'), 'games'),
+      where('players', 'array-contains', 'bob'), where('status', '==', 'active'))));
+    await assertFails(getDoc(doc(db('carol'), 'games', 'g1')));
+  });
+
+  test('aucune écriture directe : ni tricher sur les dés, ni sur le score', async () => {
+    await env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), 'games', 'g1'), game));
+    await assertFails(updateDoc(doc(db('alice'), 'games', 'g1'), { 'scores.alice': 4000 }));
+    await assertFails(updateDoc(doc(db('alice'), 'games', 'g1'), { 'turn.dice': [1, 1, 1, 1, 1, 1] }));
+    await assertFails(setDoc(doc(db('alice'), 'games', 'g2'), game));
+    await assertFails(deleteDoc(doc(db('bob'), 'games', 'g1')));
+  });
+
+  test('historique : lecture et suppression par son propriétaire, jamais écrit par l’appli', async () => {
+    const entry = { opponent: 'bob', won: true, myScore: 4000, opponentScore: 1200 };
+    await env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), 'users/alice/history/g1'), entry));
+    await assertSucceeds(getDoc(doc(db('alice'), 'users/alice/history/g1')));
+    await assertFails(getDoc(doc(db('bob'), 'users/alice/history/g1')));
+    await assertFails(setDoc(doc(db('alice'), 'users/alice/history/g2'), entry));
+    await assertFails(updateDoc(doc(db('alice'), 'users/alice/history/g1'), { won: false }));
+    await assertSucceeds(deleteDoc(doc(db('alice'), 'users/alice/history/g1')));
+  });
+});

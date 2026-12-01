@@ -1,0 +1,540 @@
+import 'package:farkle_rules/farkle_rules.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../online/online_scope.dart';
+import '../../online/online_service.dart';
+import '../../theme/app_theme.dart';
+import '../../widgets/die_face.dart';
+import '../game_screen.dart' show ModeBadge;
+import '../rules_screen.dart';
+
+/// Partie en ligne contre un ami. L'état vient du serveur : l'écran affiche
+/// la partie en direct et envoie les choix du joueur. En mode strict, rien
+/// n'est mis en évidence et un coup interdit est refusé sans explication.
+class OnlineGameScreen extends StatefulWidget {
+  const OnlineGameScreen({super.key, required this.gameId, required this.me});
+
+  final String gameId;
+  final String me;
+
+  @override
+  State<OnlineGameScreen> createState() => _OnlineGameScreenState();
+}
+
+class _OnlineGameScreenState extends State<OnlineGameScreen> {
+  late final Stream<OnlineGame?> _stream = OnlineScope.of(context)
+      .game(widget.gameId);
+  Set<int> _selected = {};
+  List<int>? _diceSeen;
+  bool _busy = false;
+
+  Future<void> _send(
+    OnlineGame g,
+    Future<void> Function(OnlineService s) action,
+  ) async {
+    final service = OnlineScope.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    final didactic = g.didactic[widget.me] ?? true;
+    setState(() => _busy = true);
+    try {
+      await action(service);
+      if (mounted) setState(() => _selected = {});
+    } on OnlineMoveException catch (e) {
+      final message = switch (e.code) {
+        'invalid-selection' || 'invalid-die' =>
+          didactic
+              ? 'Chaque dé gardé doit rapporter des points.'
+              : 'Sélection invalide.',
+        'nothing-to-bank' => 'Aucun point à mettre en banque.',
+        'not-your-turn' => 'Ce n’est pas votre tour.',
+        'game-over' => 'La partie est terminée.',
+        'network' || 'unavailable' => 'Connexion impossible, réessayez.',
+        _ => 'Action impossible pour le moment.',
+      };
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(content: Text(message), backgroundColor: MedColors.red),
+        );
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _confirmAbandon(OnlineGame g) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Abandonner la partie ?'),
+        content: Text(
+          '${g.pseudos[g.opponentOf(widget.me)]} sera déclaré vainqueur.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Continuer'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text(
+              'Abandonner',
+              style: TextStyle(color: MedColors.red),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (ok == true && mounted) {
+      await _send(g, (s) => s.abandon(g.id));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: SafeArea(
+        child: StreamBuilder<OnlineGame?>(
+          stream: _stream,
+          builder: (context, snap) {
+            if (snap.hasError) {
+              return const Center(
+                child: Text('Impossible de charger la partie.'),
+              );
+            }
+            final g = snap.data;
+            if (g == null) {
+              return const Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    CircularProgressIndicator(),
+                    SizedBox(height: 12),
+                    Text('Création de la partie…'),
+                  ],
+                ),
+              );
+            }
+            // Nouveau lancer : la sélection en cours n'a plus de sens.
+            if (_diceSeen == null || !_sameDice(_diceSeen!, g.turn.dice)) {
+              _diceSeen = g.turn.dice;
+              _selected = {};
+            }
+            return Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              child: Column(
+                children: [
+                  Expanded(
+                    child: ListView(
+                      children: [
+                        _header(g),
+                        const SizedBox(height: 10),
+                        if (_eventText(g) case final text?) ...[
+                          _banner(text, g),
+                          const SizedBox(height: 8),
+                        ],
+                        if (g.isOver)
+                          _result(g)
+                        else ...[
+                          Center(
+                            child: Text(
+                              g.current == widget.me
+                                  ? 'À vous de jouer'
+                                  : 'Au tour de ${g.pseudos[g.current]}',
+                              style: const TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                                color: MedColors.dark,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          _diceGrid(g),
+                          if (_myTurn(g) && _didactic(g) && g.turn.rolled) ...[
+                            const SizedBox(height: 8),
+                            _combinations(g),
+                          ],
+                          if (g.turn.turnScore > 0) ...[
+                            const SizedBox(height: 8),
+                            Text(
+                              'Accumulé ce tour : ${g.turn.turnScore} pts',
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                fontSize: 13,
+                                color: MedColors.green,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  ..._actions(g),
+                ],
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  static bool _sameDice(List<int> a, List<int> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
+  bool _myTurn(OnlineGame g) => !g.isOver && g.current == widget.me;
+  bool _didactic(OnlineGame g) => g.didactic[widget.me] ?? true;
+
+  Widget _header(OnlineGame g) {
+    final opponent = g.opponentOf(widget.me);
+    Widget player(String uid, String label) => Expanded(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.bold,
+              color: g.current == uid && !g.isOver
+                  ? MedColors.gold
+                  : MedColors.parchmentText,
+            ),
+          ),
+          Text(
+            '${g.scores[uid]} / $targetScore',
+            style: const TextStyle(
+              fontSize: 13,
+              color: MedColors.parchmentText,
+            ),
+          ),
+          const SizedBox(height: 2),
+          ModeBadge(didactic: g.didactic[uid] ?? true),
+        ],
+      ),
+    );
+    return Card(
+      color: MedColors.dark,
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          children: [
+            Row(
+              children: [
+                Text(
+                  'Tour ${g.round}',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: MedColors.textMuted,
+                  ),
+                ),
+                const Spacer(),
+                TextButton(
+                  onPressed: () => RulesScreen.open(context),
+                  child: const Text(
+                    'Règles',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: MedColors.parchmentText,
+                    ),
+                  ),
+                ),
+                if (!g.isOver)
+                  TextButton(
+                    onPressed: _busy ? null : () => _confirmAbandon(g),
+                    child: const Text(
+                      'Abandonner',
+                      style: TextStyle(fontSize: 12, color: Color(0xFFE57373)),
+                    ),
+                  ),
+              ],
+            ),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                player(widget.me, 'Vous'),
+                const SizedBox(width: 12),
+                player(opponent, g.pseudos[opponent] ?? 'Adversaire'),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  String? _eventText(OnlineGame g) {
+    final e = g.lastEvent;
+    if (e == null || g.isOver) return null;
+    final who = e.by == widget.me ? 'Vous' : g.pseudos[e.by] ?? 'Adversaire';
+    final mine = e.by == widget.me;
+    return switch (e.type) {
+      'bust' =>
+        mine
+            ? 'Bust ! Aucun dé ne marquait : points du tour perdus.'
+            : '$who a fait un bust.',
+      'banked' =>
+        mine
+            ? 'Vous avez mis ${e.points} points en banque.'
+            : '$who a mis ${e.points} points en banque.',
+      'hotDice' =>
+        mine ? 'Les 6 dés ont été mis de côté : 6 nouveaux dés lancés !' : null,
+      _ => null,
+    };
+  }
+
+  Widget _banner(String text, OnlineGame g) {
+    final e = g.lastEvent!;
+    return Card(
+      color: e.type == 'bust' ? MedColors.bustBg : MedColors.greenLight,
+      child: Padding(
+        padding: const EdgeInsets.all(10),
+        child: Column(
+          children: [
+            Text(
+              text,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: MedColors.dark,
+              ),
+            ),
+            if (e.type == 'bust' && e.dice != null)
+              Wrap(
+                alignment: WrapAlignment.center,
+                children: [
+                  for (final v in e.dice!)
+                    DieFace(value: v, look: DieLook.rolled, size: 30),
+                ],
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _result(OnlineGame g) {
+    final won = g.winner == widget.me;
+    final opponent = g.pseudos[g.opponentOf(widget.me)] ?? 'Votre adversaire';
+    final text = g.status == OnlineStatus.abandoned
+        ? (won ? '$opponent a abandonné.' : 'Vous avez abandonné.')
+        : (won
+              ? 'Vous avez atteint $targetScore points !'
+              : '$opponent a atteint $targetScore points.');
+    return Card(
+      color: won ? MedColors.winnerBg : MedColors.card,
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          children: [
+            Text(
+              won ? 'Victoire' : 'Défaite',
+              style: TextStyle(
+                fontSize: 28,
+                fontWeight: FontWeight.bold,
+                color: won ? MedColors.green : MedColors.red,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(text, textAlign: TextAlign.center),
+            const SizedBox(height: 6),
+            const Text(
+              'Résultat enregistré dans votre historique.',
+              style: TextStyle(fontSize: 12, color: MedColors.textMuted),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _diceGrid(OnlineGame g) {
+    final t = g.turn;
+    final mine = _myTurn(g);
+    final didactic = _didactic(g);
+    final active = t.activeIndices;
+    final scoring = mine && didactic && t.rolled
+        ? {
+            for (final i in scoringDiceIndices([
+              for (final a in active) t.dice[a],
+            ]))
+              active[i],
+          }
+        : const <int>{};
+    final canPick = mine && t.rolled && !t.canRerollAll && !_busy;
+
+    Widget die(int i) {
+      final locked = t.locked.contains(i);
+      final selected = _selected.contains(i);
+      final look = !t.rolled
+          ? DieLook.idle
+          : locked
+          ? DieLook.locked
+          : selected
+          ? DieLook.selected
+          : scoring.contains(i)
+          ? DieLook.scoring
+          : DieLook.rolled;
+      final tappable =
+          canPick && !locked && (selected || !didactic || scoring.contains(i));
+      return DieFace(
+        key: ValueKey('die-$i'),
+        value: t.dice[i],
+        look: look,
+        onTap: tappable
+            ? () => setState(
+                () => _selected = selected
+                    ? ({..._selected}..remove(i))
+                    : {..._selected, i},
+              )
+            : null,
+      );
+    }
+
+    return Column(
+      children: [
+        for (var row = 0; row < 2; row++)
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [for (var col = 0; col < 3; col++) die(row * 3 + col)],
+          ),
+      ],
+    );
+  }
+
+  /// Aide affichée seulement en mode didactique.
+  Widget _combinations(OnlineGame g) {
+    final t = g.turn;
+    final available = [
+      for (final i in t.activeIndices)
+        if (!_selected.contains(i)) t.dice[i],
+    ];
+    final selectedValues = [for (final i in _selected) t.dice[i]]..sort();
+    final valid = isValidSelection(selectedValues);
+    final description = describeScore(available);
+    return Card(
+      color: MedColors.card,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Combinaisons de ce lancer',
+              style: TextStyle(
+                fontWeight: FontWeight.w600,
+                fontSize: 13,
+                color: MedColors.dark,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              description.isEmpty || description == 'Aucun point'
+                  ? 'Aucune autre combinaison'
+                  : description,
+              style: const TextStyle(fontSize: 13, color: MedColors.mid),
+            ),
+            if (_selected.isNotEmpty) ...[
+              const Divider(color: MedColors.parchmentText, height: 14),
+              Text(
+                valid
+                    ? 'Sélection : +${scoreForDice(selectedValues)} pts'
+                    : 'Un dé sélectionné ne marque pas',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.bold,
+                  color: valid ? MedColors.green : MedColors.red,
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _actions(OnlineGame g) {
+    if (g.isOver) {
+      return [
+        FilledButton(
+          style: filledStyle(MedColors.dark, fg: MedColors.gold),
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Retour'),
+        ),
+      ];
+    }
+    if (!_myTurn(g)) {
+      return [
+        Text(
+          'En attente de ${g.pseudos[g.current]}…',
+          textAlign: TextAlign.center,
+          style: const TextStyle(color: MedColors.textMuted),
+        ),
+        const SizedBox(height: 8),
+      ];
+    }
+    final t = g.turn;
+    final id = g.id;
+    if (!t.rolled) {
+      return [
+        FilledButton(
+          style: filledStyle(MedColors.mid),
+          onPressed: _busy ? null : () => _send(g, (s) => s.roll(id)),
+          child: const Text('Lancer les dés'),
+        ),
+      ];
+    }
+    if (t.canRerollAll) {
+      return [
+        const Text(
+          'Aucun point sur ce premier lancer : relancez les 6 dés sans pénalité.',
+          textAlign: TextAlign.center,
+        ),
+        const SizedBox(height: 8),
+        FilledButton(
+          style: filledStyle(MedColors.mid),
+          onPressed: _busy ? null : () => _send(g, (s) => s.rerollAll(id)),
+          child: const Text('Relancer les 6 dés'),
+        ),
+      ];
+    }
+    final allAside = t.locked.length + _selected.length == numDice;
+    final values = [for (final i in _selected) t.dice[i]];
+    final bankable =
+        t.turnScore + (isValidSelection(values) ? scoreForDice(values) : 0);
+    final selection = {..._selected};
+    return [
+      FilledButton(
+        style: filledStyle(
+          allAside ? MedColors.green : MedColors.mid,
+          height: 48,
+        ),
+        onPressed: _busy || _selected.isEmpty
+            ? null
+            : () => _send(g, (s) => s.keepAndReroll(id, selection)),
+        child: Text(allAside ? 'Relancer les 6 dés' : 'Garder et relancer'),
+      ),
+      const SizedBox(height: 8),
+      FilledButton(
+        style: filledStyle(MedColors.green),
+        onPressed: _busy || (t.turnScore == 0 && _selected.isEmpty)
+            ? null
+            : () => _send(g, (s) => s.bank(id, selection)),
+        // En mode strict, pas de montant : il révélerait si la sélection est valide.
+        child: Text(
+          _didactic(g) && bankable > 0
+              ? 'Banquer  (+$bankable pts)'
+              : 'Banquer',
+        ),
+      ),
+    ];
+  }
+}

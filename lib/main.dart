@@ -5,6 +5,7 @@ import 'account/firebase_account_service.dart';
 import 'app.dart';
 import 'firebase_options.dart';
 import 'notifications/push_service.dart';
+import 'online/firebase_online_service.dart';
 import 'social/firebase_social_service.dart';
 
 Future<void> main() async {
@@ -15,6 +16,7 @@ Future<void> main() async {
     FarkleApp(
       accounts: FirebaseAccountService(beforeSignOut: push.forgetDevice),
       social: FirebaseSocialService(),
+      online: FirebaseOnlineService(),
     ),
   );
 }

@@ -1,8 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../account/account_scope.dart';
 import '../../social/social_scope.dart';
 import '../../social/social_service.dart';
 import '../../theme/app_theme.dart';
+import '../online/online_game_screen.dart';
 import 'mode_choice.dart';
 
 /// Invitations à jouer en attente : reçues (accepter, refuser) et envoyées
@@ -44,10 +46,21 @@ class _InvitesScreenState extends State<InvitesScreen> {
       opponentInfo:
           '${invite.otherPseudo} joue ${modeLabel(invite.fromDidactic)}.',
     );
-    if (didactic == null) return;
-    await _do(
-      () => social.acceptInvite(invite.id, didactic: didactic),
-      success: 'Invitation acceptée. Les parties en ligne arrivent bientôt.',
+    if (didactic == null || !mounted) return;
+    final me = AccountScope.of(context).currentUser!.uid;
+    final navigator = Navigator.of(context);
+    var accepted = false;
+    await _do(() async {
+      await social.acceptInvite(invite.id, didactic: didactic);
+      accepted = true;
+    });
+    if (!accepted || !mounted) return;
+    // Le serveur crée la partie avec le même identifiant que l'invitation ;
+    // l'écran de jeu attend qu'elle apparaisse.
+    await navigator.push(
+      MaterialPageRoute<void>(
+        builder: (_) => OnlineGameScreen(gameId: invite.id, me: me),
+      ),
     );
   }
 

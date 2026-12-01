@@ -4,10 +4,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'fake_account_service.dart';
+import 'fake_online_service.dart';
 import 'fake_social_service.dart';
 
 /// Ouvre l'appli avec un joueur connecté qui a déjà un pseudo.
-Future<FakeSocialService> openSignedIn(WidgetTester tester) async {
+Future<FakeSocialService> openSignedIn(
+  WidgetTester tester, {
+  FakeOnlineService? online,
+}) async {
   tester.view.physicalSize = const Size(1080, 2400);
   tester.view.devicePixelRatio = 2.5;
   addTearDown(tester.view.reset);
@@ -18,7 +22,13 @@ Future<FakeSocialService> openSignedIn(WidgetTester tester) async {
     me: accounts.currentUser!.uid,
     players: {'alice': 'Alice', 'bob': 'Bob'},
   );
-  await tester.pumpWidget(FarkleApp(accounts: accounts, social: social));
+  await tester.pumpWidget(
+    FarkleApp(
+      accounts: accounts,
+      social: social,
+      online: online ?? FakeOnlineService(),
+    ),
+  );
   await tester.pumpAndSettle();
   return social;
 }
@@ -75,7 +85,8 @@ void main() {
   testWidgets('invitation reçue : mode de l’adversaire affiché, acceptation', (
     tester,
   ) async {
-    final social = await openSignedIn(tester);
+    final online = FakeOnlineService();
+    final social = await openSignedIn(tester, online: online);
     social.receiveInvite('alice', didactic: true);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Invitations'));
@@ -93,11 +104,15 @@ void main() {
       findsOneWidget,
       reason: 'rappelé au moment de choisir son mode',
     );
+    // Le serveur créera la partie avec le même identifiant que l'invitation.
+    final inviteId = social.invites.keys.single;
+    online.put(sampleGame(me: social.me, id: inviteId));
     await tester.tap(find.text('Mode strict'));
     await tester.pumpAndSettle();
     final invite = social.invites.values.single;
     expect(invite.status, InviteStatus.accepted);
     expect(invite.toDidactic, isFalse);
-    expect(find.text('Alice vous défie'), findsNothing);
+    // La partie s'ouvre.
+    expect(find.text('À vous de jouer'), findsOneWidget);
   });
 }

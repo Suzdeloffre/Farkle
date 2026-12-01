@@ -1,20 +1,28 @@
-// Cloud Functions du Farkle : notifications push pour les demandes d'ami et
-// les invitations à jouer. Elles réagissent aux écritures dans Firestore
-// (déjà vérifiées par les règles de sécurité) et n'acceptent aucun appel
-// direct depuis l'appli.
+// Cloud Functions du Farkle.
+//
+// - Notifications push (demandes d'ami, invitations, parties), déclenchées
+//   par les écritures Firestore déjà vérifiées par les règles de sécurité.
+// - Parties en ligne : le serveur fait foi. Il crée la partie quand une
+//   invitation est acceptée, tire les dés et valide chaque coup (playMove).
+//   Les règles Firestore interdisent toute écriture directe dans une partie.
+
+import { randomInt } from 'node:crypto';
 
 import { initializeApp } from 'firebase-admin/app';
-import { getFirestore } from 'firebase-admin/firestore';
+import { FieldValue, Transaction, getFirestore } from 'firebase-admin/firestore';
 import { getMessaging } from 'firebase-admin/messaging';
+import { logger } from 'firebase-functions';
 import { setGlobalOptions } from 'firebase-functions/v2';
 import { onDocumentWritten } from 'firebase-functions/v2/firestore';
-import { logger } from 'firebase-functions';
+import { HttpsError, onCall } from 'firebase-functions/v2/https';
 
+import { GameState, MoveError, applyMove, newGame, parseMove } from './game';
 import {
   FriendshipDoc,
   InviteDoc,
   Notice,
   friendshipNotice,
+  gameNotice,
   inviteNotice,
 } from './messages';
 
@@ -23,6 +31,9 @@ initializeApp();
 setGlobalOptions({ region: 'europe-west9', maxInstances: 10 });
 
 const db = getFirestore();
+
+/** Dé à 6 faces, tiré avec un générateur aléatoire cryptographique. */
+const secureDie = () => randomInt(1, 7);
 
 async function pseudos(uids: string[]): Promise<Map<string, string>> {
   const snaps = await db.getAll(...uids.map((u) => db.doc(`users/${u}`)));
@@ -60,6 +71,8 @@ async function send(notice: Notice): Promise<void> {
   });
 }
 
+// ── Amis ─────────────────────────────────────────────────────────────────────
+
 export const onFriendshipWritten = onDocumentWritten(
   'friendships/{pair}',
   async (event) => {
@@ -72,6 +85,8 @@ export const onFriendshipWritten = onDocumentWritten(
   },
 );
 
+// ── Invitations : notification, et création de la partie à l'acceptation ──
+
 export const onInviteWritten = onDocumentWritten(
   'invites/{id}',
   async (event) => {
@@ -79,7 +94,103 @@ export const onInviteWritten = onDocumentWritten(
     const after = event.data?.after.data() as InviteDoc | undefined;
     if (!after) return;
     const names = await pseudos([after.from, after.to]);
+
+    if (before?.status === 'pending' && after.status === 'accepted') {
+      await createGame(event.params.id, after, names);
+    }
     const notice = inviteNotice(before, after, (u) => names.get(u)!);
     if (notice) await send(notice);
   },
 );
+
+/** Crée la partie (identifiant = celui de l'invitation), une seule fois. */
+async function createGame(
+  inviteId: string,
+  invite: InviteDoc,
+  names: Map<string, string>,
+): Promise<void> {
+  const ref = db.doc(`games/${inviteId}`);
+  const players: [string, string] = [invite.from, invite.to];
+  const first = players[randomInt(2)];
+  await db.runTransaction(async (tx) => {
+    if ((await tx.get(ref)).exists) return; // déclencheur rejoué
+    tx.create(ref, {
+      ...newGame(players, first),
+      pseudos: { [invite.from]: names.get(invite.from), [invite.to]: names.get(invite.to) },
+      didactic: { [invite.from]: invite.fromDidactic, [invite.to]: invite.toDidactic ?? true },
+      createdAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+  });
+  logger.info('partie créée', { gameId: inviteId, first });
+}
+
+// ── Coups ───────────────────────────────────────────────────────────────────
+
+type GameDoc = GameState & {
+  pseudos: Record<string, string>;
+  didactic: Record<string, boolean>;
+};
+
+/**
+ * Joue un coup : { gameId, move: { type, selection? } }.
+ * Seul le joueur dont c'est le tour peut jouer (sauf abandon) ; tout coup
+ * interdit est refusé sans rien modifier.
+ */
+export const playMove = onCall(async (request) => {
+  const uid = request.auth?.uid;
+  if (!uid) throw new HttpsError('unauthenticated', 'Connexion requise.');
+  const data = (request.data ?? {}) as { gameId?: unknown; move?: unknown };
+  const gameId = data.gameId;
+  if (typeof gameId !== 'string' || gameId.length === 0 || gameId.includes('/')) {
+    throw new HttpsError('invalid-argument', 'Partie inconnue.');
+  }
+
+  const ref = db.doc(`games/${gameId}`);
+  let before: GameDoc | undefined;
+  let after: GameDoc | undefined;
+  try {
+    const move = parseMove(data.move);
+    await db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists) throw new HttpsError('not-found', 'Partie inconnue.');
+      const current = snap.data() as GameDoc;
+      const next: GameDoc = { ...current, ...applyMove(current, uid, move, secureDie) };
+      tx.set(ref, { ...next, updatedAt: FieldValue.serverTimestamp() });
+      if (next.status !== 'active') writeHistory(tx, gameId, next);
+      before = current;
+      after = next;
+    });
+  } catch (e) {
+    if (e instanceof MoveError) {
+      // Code seul : c'est l'appli qui choisit le message (neutre en mode strict).
+      throw new HttpsError('failed-precondition', e.code, { code: e.code });
+    }
+    throw e;
+  }
+
+  if (before && after) {
+    const names = after.pseudos;
+    const notice = gameNotice(before, after, uid, gameId, (u) => names[u]);
+    if (notice) await send(notice);
+  }
+  return { ok: true };
+});
+
+/** Historique de chaque joueur : résultat et points, sans le détail des tours. */
+function writeHistory(tx: Transaction, gameId: string, g: GameDoc): void {
+  for (const me of g.players) {
+    const opponent = g.players.find((p) => p !== me)!;
+    tx.set(db.doc(`users/${me}/history/${gameId}`), {
+      opponent,
+      opponentPseudo: g.pseudos[opponent],
+      won: g.winner === me,
+      myScore: g.scores[me],
+      opponentScore: g.scores[opponent],
+      myDidactic: g.didactic[me],
+      opponentDidactic: g.didactic[opponent],
+      abandoned: g.status === 'abandoned',
+      finishedAt: FieldValue.serverTimestamp(),
+    });
+  }
+}

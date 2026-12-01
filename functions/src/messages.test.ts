@@ -1,7 +1,7 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 
-import { friendshipNotice, inviteNotice } from './messages';
+import { friendshipNotice, gameNotice, inviteNotice } from './messages';
 
 const names: Record<string, string> = { a: 'Alice', b: 'Bob' };
 const pseudoOf = (u: string) => names[u];
@@ -51,4 +51,29 @@ test('invitation acceptée ou refusée : notifie celui qui invite', () => {
   const declined = inviteNotice(before, { ...before, status: 'declined' }, pseudoOf);
   assert.match(declined!.body, /Bob a décliné/);
   assert.equal(inviteNotice(before, { ...before, status: 'cancelled' }, pseudoOf), null);
+});
+
+
+
+test('partie : prévient le joueur dont c’est le tour, ou de la fin', () => {
+  const players = ['a', 'b'];
+  const turn = gameNotice(
+    { current: 'a', status: 'active' },
+    { current: 'b', status: 'active', winner: null, players },
+    'a', 'g1', pseudoOf,
+  );
+  assert.equal(turn?.to, 'b');
+  assert.match(turn!.body, /Votre tour contre Alice/);
+  assert.equal(turn?.data.gameId, 'g1');
+  assert.equal(
+    gameNotice({ current: 'a', status: 'active' }, { current: 'a', status: 'active', winner: null, players }, 'a', 'g1', pseudoOf),
+    null,
+    'même joueur : pas de notification à chaque lancer',
+  );
+  const won = gameNotice({ current: 'a', status: 'active' }, { current: 'a', status: 'finished', winner: 'a', players }, 'a', 'g1', pseudoOf);
+  assert.equal(won?.to, 'b');
+  assert.match(won!.body, /Alice a gagné/);
+  const quit = gameNotice({ current: 'a', status: 'active' }, { current: 'a', status: 'abandoned', winner: 'a', players }, 'b', 'g1', pseudoOf);
+  assert.equal(quit?.to, 'a');
+  assert.match(quit!.body, /Bob a abandonné/);
 });

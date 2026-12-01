@@ -26,8 +26,9 @@ Jeu de dés inspiré de *Kingdom Come: Deliverance II*, en cours de refonte en *
 | Firebase : connexion, comptes et pseudo unique | ✅ Fait |
 | Amis et invitations à jouer (mode de chacun annoncé) | ✅ Fait |
 | Notifications push (Cloud Functions, région Paris) | ✅ Fait |
-| Parties en ligne (Cloud Functions) | ⏳ À faire |
-| Historique, et mode choisi au lancement d'une partie en ligne | ⏳ À faire |
+| Parties en ligne : dés tirés et coups validés par le serveur | ✅ Fait |
+| Historique des parties (résultat et points) | ✅ Fait |
+| Délai maximal par tour, nettoyage des vieilles parties et invitations | ⏳ À faire |
 
 ## Structure
 
@@ -38,8 +39,9 @@ Jeu de dés inspiré de *Kingdom Come: Deliverance II*, en cours de refonte en *
 - `lib/account` : comptes joueurs (interface, et implémentation Firebase Auth + Firestore).
 - `lib/screens` : accueil, configuration, partie, règles, tableau des scores, résultats ; `lib/screens/account` : connexion, pseudo, compte.
 - `lib/social` : amis et invitations (interface, et implémentation Firestore) ; `lib/screens/social` : écrans.
+- `lib/online` : parties en ligne (lecture en direct, coups envoyés au serveur) ; `lib/screens/online` : partie et historique.
 - `lib/notifications` : enregistrement du jeton de notification de l'appareil.
-- `functions/` : Cloud Functions (TypeScript) qui envoient les notifications push.
+- `functions/` : Cloud Functions (TypeScript) : règles du jeu côté serveur, coups (`playMove`), création des parties, historique et notifications push.
 - `firestore.rules` : règles de sécurité de la base ; `firestore-tests/` : leurs tests.
 - `lib/widgets/die_face.dart` : dé dessiné.
 - `lib/theme` : palette médiévale reprise de la version Kotlin.
@@ -68,6 +70,16 @@ Plusieurs joueurs (2 à 10) jouent à tour de rôle sur le même appareil. Avant
 - Une invitation expire au bout d'une heure.
 - Les règles de sécurité vérifient chaque étape : seul le destinataire accepte, personne ne lit les invitations des autres, etc.
 - Notifications push (demande d'ami, défi reçu, accepté ou refusé), envoyées par des Cloud Functions déclenchées par Firestore. Sur le web, elles nécessitent une clé Web Push (`--dart-define=FARKLE_VAPID_KEY=...`).
+
+## Parties en ligne
+
+- Une partie commence quand un ami accepte une invitation. Le serveur tire au sort le premier joueur.
+- **Le serveur fait foi** : la Cloud Function `playMove` tire les dés (générateur aléatoire cryptographique) et valide chaque coup avec les mêmes règles que l'appli. L'appli n'envoie que les choix du joueur ; les règles Firestore interdisent toute écriture directe dans une partie.
+- Les règles Dart et TypeScript sont vérifiées avec les mêmes cas de test (`packages/farkle_rules/test/vectors.json`).
+- Chacun joue dans son mode (aide didactique ou strict), affiché à l'adversaire. En mode strict, un coup refusé par le serveur s'affiche sans explication.
+- Notification au joueur dont c'est le tour, et en fin de partie. Abandon possible à tout moment.
+- **Historique** : pour chaque partie, victoire ou défaite, points des deux joueurs et modes. Le détail des tours n'est pas conservé.
+- Limite connue : le mode strict engage le joueur, mais ne peut pas être imposé techniquement (les dés sont visibles, une appli modifiée pourrait calculer l'aide).
 
 ## Démarrage rapide
 

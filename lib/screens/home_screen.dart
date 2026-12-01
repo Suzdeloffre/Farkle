@@ -7,8 +7,12 @@ import '../theme/app_theme.dart';
 import 'account/account_screen.dart';
 import 'account/auth_screen.dart';
 import 'account/pseudo_screen.dart';
+import '../online/online_scope.dart';
+import '../online/online_service.dart';
 import '../social/social_scope.dart';
 import '../social/social_service.dart';
+import 'online/history_screen.dart';
+import 'online/online_game_screen.dart';
 import 'rules_screen.dart';
 import 'social/friends_screen.dart';
 import 'social/invites_screen.dart';
@@ -208,6 +212,8 @@ class _SocialButtonsState extends State<_SocialButtons> {
       .friendships();
   late final Stream<List<Invite>> _invites = SocialScope.of(context)
       .pendingInvites();
+  late final Stream<List<OnlineGame>> _games = OnlineScope.of(context)
+      .activeGames();
 
   Widget _button(String label, int count, Widget screen) => Expanded(
     child: FilledButton(
@@ -237,15 +243,82 @@ class _SocialButtonsState extends State<_SocialButtons> {
           final received = (invites.data ?? const <Invite>[])
               .where((i) => !i.sentByMe)
               .length;
-          return Row(
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _button('Amis', requests, const FriendsScreen()),
-              const SizedBox(width: 8),
-              _button('Invitations', received, const InvitesScreen()),
+              Row(
+                children: [
+                  _button('Amis', requests, const FriendsScreen()),
+                  const SizedBox(width: 8),
+                  _button('Invitations', received, const InvitesScreen()),
+                ],
+              ),
+              const SizedBox(height: 8),
+              _ActiveGames(stream: _games),
+              TextButton(
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const HistoryScreen(),
+                  ),
+                ),
+                child: const Text('Historique de mes parties'),
+              ),
             ],
           );
         },
       ),
+    );
+  }
+}
+
+/// Parties en ligne en cours, avec qui doit jouer.
+class _ActiveGames extends StatelessWidget {
+  const _ActiveGames({required this.stream});
+
+  final Stream<List<OnlineGame>> stream;
+
+  @override
+  Widget build(BuildContext context) {
+    final me = AccountScope.of(context).currentUser?.uid;
+    return StreamBuilder<List<OnlineGame>>(
+      stream: stream,
+      builder: (context, snap) {
+        final games = snap.data ?? const <OnlineGame>[];
+        if (me == null || games.isEmpty) return const SizedBox.shrink();
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Padding(
+              padding: EdgeInsets.only(top: 4, bottom: 4),
+              child: Text(
+                'Parties en cours',
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  color: MedColors.dark,
+                ),
+              ),
+            ),
+            for (final g in games)
+              Card(
+                color: g.current == me ? MedColors.leaderBg : MedColors.bg,
+                child: ListTile(
+                  dense: true,
+                  title: Text('Contre ${g.pseudos[g.opponentOf(me)]}'),
+                  subtitle: Text(
+                    '${g.scores[me]} – ${g.scores[g.opponentOf(me)]} · '
+                    '${g.current == me ? 'à vous de jouer' : 'tour de ${g.pseudos[g.current]}'}',
+                  ),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => OnlineGameScreen(gameId: g.id, me: me),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        );
+      },
     );
   }
 }

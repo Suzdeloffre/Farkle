@@ -3,6 +3,8 @@ import 'package:material_ui/material_ui.dart';
 
 import 'account/account_scope.dart';
 import 'account/account_service.dart';
+import 'online/online_scope.dart';
+import 'online/online_service.dart';
 import 'screens/home_screen.dart';
 import 'social/social_scope.dart';
 import 'social/social_service.dart';
@@ -13,6 +15,7 @@ class FarkleApp extends StatelessWidget {
     super.key,
     required this.accounts,
     required this.social,
+    required this.online,
     this.rollDie,
   });
 
@@ -21,6 +24,9 @@ class FarkleApp extends StatelessWidget {
 
   /// Amis et invitations.
   final SocialService social;
+
+  /// Parties en ligne.
+  final OnlineService online;
 
   /// Source des dés ; remplacée dans les tests pour des lancers prévisibles.
   final DieRoller? rollDie;
@@ -31,11 +37,14 @@ class FarkleApp extends StatelessWidget {
       service: accounts,
       child: SocialScope(
         service: social,
-        child: MaterialApp(
-          title: 'Farkle',
-          debugShowCheckedModeBanner: false,
-          theme: buildAppTheme(),
-          home: HomeScreen(rollDie: rollDie),
+        child: OnlineScope(
+          service: online,
+          child: MaterialApp(
+            title: 'Farkle',
+            debugShowCheckedModeBanner: false,
+            theme: buildAppTheme(),
+            home: HomeScreen(rollDie: rollDie),
+          ),
         ),
       ),
     );
