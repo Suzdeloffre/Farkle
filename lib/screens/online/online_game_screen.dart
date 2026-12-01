@@ -22,7 +22,7 @@ class OnlineGameScreen extends StatefulWidget {
 }
 
 class _OnlineGameScreenState extends State<OnlineGameScreen> {
-  late final Stream<OnlineGame?> _stream = OnlineScope.of(context)
+  late Stream<OnlineGame?> _stream = OnlineScope.of(context)
       .game(widget.gameId);
   Set<int> _selected = {};
   List<int>? _diceSeen;
@@ -97,8 +97,25 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
           stream: _stream,
           builder: (context, snap) {
             if (snap.hasError) {
-              return const Center(
-                child: Text('Impossible de charger la partie.'),
+              return Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Text('Impossible de charger la partie.'),
+                    const SizedBox(height: 12),
+                    FilledButton(
+                      style: filledStyle(MedColors.mid, height: 44).copyWith(
+                        minimumSize: const WidgetStatePropertyAll(Size(0, 44)),
+                      ),
+                      onPressed: () => setState(
+                        () =>
+                            _stream = OnlineScope.of(context)
+                                .game(widget.gameId),
+                      ),
+                      child: const Text('Réessayer'),
+                    ),
+                  ],
+                ),
               );
             }
             final g = snap.data;

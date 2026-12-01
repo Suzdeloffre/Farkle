@@ -13,6 +13,10 @@ const webPushKey = String.fromEnvironment(
   defaultValue: 'BLgbhH0kBrzzOUojCadEZWnHVfm4krSbPZ22U2aDm1FJJz0RA0aQ3icJOpG6xgHyQf5sl2Maa7yHY5YeW-WGF6E',
 );
 
+/// Service unique de l'appli (créé dans main.dart), utilisé aussi par le
+/// bouton « Activer les notifications » sur le web.
+PushService? pushService;
+
 /// Enregistre le jeton de notification de l'appareil pour le joueur connecté,
 /// dans `users/{uid}/fcmTokens/{jeton}`. Les Cloud Functions s'en servent
 /// pour prévenir d'une demande d'ami ou d'une invitation.
@@ -54,10 +58,38 @@ class PushService {
     });
   }
 
+  /// Vrai si l'utilisateur doit encore autoriser les notifications d'un clic
+  /// (navigateurs : la demande n'est permise qu'en réponse à un geste).
+  Future<bool> needsUserPermission() async {
+    if (!kIsWeb || !_supported) return false;
+    final s = await _messaging.getNotificationSettings();
+    return s.authorizationStatus == AuthorizationStatus.notDetermined;
+  }
+
+  /// Demande la permission (à appeler depuis un appui sur un bouton), puis
+  /// enregistre l'appareil. Renvoie true si les notifications sont actives.
+  Future<bool> enableFromUserGesture() async {
+    final uid = _auth.currentUser?.uid;
+    final settings = await _messaging.requestPermission();
+    final ok =
+        settings.authorizationStatus == AuthorizationStatus.authorized ||
+        settings.authorizationStatus == AuthorizationStatus.provisional;
+    if (ok && uid != null) await _register(uid);
+    return ok;
+  }
+
   Future<void> _register(String uid) async {
     try {
-      final settings = await _messaging.requestPermission();
-      if (settings.authorizationStatus == AuthorizationStatus.denied) return;
+      if (kIsWeb) {
+        // Sur le web, pas de demande automatique : seulement si déjà permis.
+        final s = await _messaging.getNotificationSettings();
+        if (s.authorizationStatus != AuthorizationStatus.authorized) return;
+      } else {
+        final settings = await _messaging.requestPermission();
+        if (settings.authorizationStatus == AuthorizationStatus.denied) {
+          return;
+        }
+      }
       final known = _token;
       if (known != null) await _save(uid, known);
       await _messaging.register(vapidKey: kIsWeb ? webPushKey : null);

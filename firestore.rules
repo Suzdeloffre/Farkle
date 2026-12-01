@@ -131,7 +131,10 @@ service cloud.firestore {
     // Écrites uniquement par les Cloud Functions (qui tirent les dés et
     // valident chaque coup) ; lisibles par les deux joueurs.
     match /games/{gameId} {
-      allow read: if signedIn() && request.auth.uid in resource.data.players;
+      // Une partie absente peut être « lue » (rien à révéler) : l'appli
+      // attend ainsi la création de la partie juste après l'acceptation.
+      allow read: if signedIn()
+        && (resource == null || request.auth.uid in resource.data.players);
       allow write: if false;
     }
 

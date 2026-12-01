@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../account/account_scope.dart';
 import '../install/install_card.dart';
+import '../notifications/notifications_card.dart';
 import '../account/account_service.dart';
 import '../theme/app_theme.dart';
 import 'account/account_screen.dart';
@@ -256,6 +257,7 @@ class _SocialButtonsState extends State<_SocialButtons> {
                 ],
               ),
               const SizedBox(height: 8),
+              const NotificationsCard(),
               _ActiveGames(stream: _games),
               TextButton(
                 onPressed: () => Navigator.of(context).push(

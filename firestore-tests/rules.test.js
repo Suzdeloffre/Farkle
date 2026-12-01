@@ -269,6 +269,14 @@ describe('parties en ligne et historique', () => {
     await assertFails(getDoc(doc(db('carol'), 'games', 'g1')));
   });
 
+  test('partie pas encore créée : attente possible, puis lecture par les joueurs', async () => {
+    await assertSucceeds(getDoc(doc(db('bob'), 'games', 'pas-encore')));
+    await assertFails(getDoc(doc(env.unauthenticatedContext().firestore(), 'games', 'pas-encore')));
+    await env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), 'games', 'pas-encore'), game));
+    await assertSucceeds(getDoc(doc(db('bob'), 'games', 'pas-encore')));
+    await assertFails(getDoc(doc(db('carol'), 'games', 'pas-encore')));
+  });
+
   test('aucune écriture directe : ni tricher sur les dés, ni sur le score', async () => {
     await env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), 'games', 'g1'), game));
     await assertFails(updateDoc(doc(db('alice'), 'games', 'g1'), { 'scores.alice': 4000 }));

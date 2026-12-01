@@ -13,7 +13,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
   await activateAppCheck();
-  final push = PushService()..start();
+  final push = pushService = PushService()..start();
   runApp(
     FarkleApp(
       accounts: FirebaseAccountService(beforeSignOut: push.forgetDevice),
