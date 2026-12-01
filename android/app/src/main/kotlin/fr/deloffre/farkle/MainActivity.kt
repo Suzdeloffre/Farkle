@@ -1,4 +1,4 @@
-package com.example.farkle
+package fr.deloffre.farkle
 
 import io.flutter.embedding.android.FlutterActivity
 

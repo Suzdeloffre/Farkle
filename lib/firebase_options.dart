@@ -57,18 +57,19 @@ class DefaultFirebaseOptions {
 
   static const FirebaseOptions android = FirebaseOptions(
     apiKey: 'AIzaSyCm_nizqvufPtxLQVA2Rf80pp1veKzCdaI',
-    appId: '1:4252832401:android:c2374cc4b58352120ce530',
+    appId: '1:4252832401:android:90a0d3708ddbc5d80ce530',
     messagingSenderId: '4252832401',
     projectId: 'farkle-bb20d',
     storageBucket: 'farkle-bb20d.firebasestorage.app',
   );
-
   static const FirebaseOptions ios = FirebaseOptions(
     apiKey: 'AIzaSyAgcLnfPLhlO50rW7m8nISUg9RRg2qnPvg',
-    appId: '1:4252832401:ios:232f91638a68d0bd0ce530',
+    appId: '1:4252832401:ios:f5d9c715731680180ce530',
     messagingSenderId: '4252832401',
     projectId: 'farkle-bb20d',
     storageBucket: 'farkle-bb20d.firebasestorage.app',
-    iosBundleId: 'com.example.farkle',
+    androidClientId: '4252832401-kt9ub9ibkb089djs1uibmm6afudjqkb6.apps.googleusercontent.com',
+    iosClientId: '4252832401-rv675rouqdk3dk3ns839i66d16n6uk7s.apps.googleusercontent.com',
+    iosBundleId: 'fr.deloffre.farkle',
   );
 }
