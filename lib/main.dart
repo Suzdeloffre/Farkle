@@ -6,11 +6,13 @@ import 'app.dart';
 import 'firebase_options.dart';
 import 'notifications/push_service.dart';
 import 'online/firebase_online_service.dart';
+import 'security/app_check.dart';
 import 'social/firebase_social_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+  await activateAppCheck();
   final push = PushService()..start();
   runApp(
     FarkleApp(

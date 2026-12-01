@@ -6,9 +6,12 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 
 /// Clé publique « Web Push » du projet (console Firebase → Paramètres →
-/// Cloud Messaging → Certificats Web Push). Tant qu'elle est vide, les
-/// notifications sont désactivées sur le web ; Android n'en a pas besoin.
-const webPushKey = String.fromEnvironment('FARKLE_VAPID_KEY');
+/// Cloud Messaging → Certificats Web Push). Publique par nature : elle
+/// identifie le projet auprès des navigateurs. Android n'en a pas besoin.
+const webPushKey = String.fromEnvironment(
+  'FARKLE_VAPID_KEY',
+  defaultValue: 'BLgbhH0kBrzzOUojCadEZWnHVfm4krSbPZ22U2aDm1FJJz0RA0aQ3icJOpG6xgHyQf5sl2Maa7yHY5YeW-WGF6E',
+);
 
 /// Enregistre le jeton de notification de l'appareil pour le joueur connecté,
 /// dans `users/{uid}/fcmTokens/{jeton}`. Les Cloud Functions s'en servent

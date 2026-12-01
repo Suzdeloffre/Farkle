@@ -140,6 +140,9 @@ async function createGame(
 export const playMove = onCall(async (request) => {
   const uid = request.auth?.uid;
   if (!uid) throw new HttpsError('unauthenticated', 'Connexion requise.');
+  // App Check en observation : on note les appels sans jeton valide avant
+  // d'activer le blocage (enforceAppCheck: true).
+  if (!request.app) logger.warn('playMove sans jeton App Check', { uid });
   const data = (request.data ?? {}) as { gameId?: unknown; move?: unknown };
   const gameId = data.gameId;
   if (typeof gameId !== 'string' || gameId.length === 0 || gameId.includes('/')) {

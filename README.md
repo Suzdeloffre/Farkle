@@ -32,7 +32,8 @@ Jeu de dés inspiré de *Kingdom Come: Deliverance II*, en cours de refonte en *
 | Historique des parties (résultat et points) | ✅ Fait |
 | Délai de 24 h par tour (rappel à 20 h, forfait à 24 h) et nettoyage automatique | ✅ Fait |
 | Version web installable (PWA) sur farkle-jeu.web.app | ✅ Fait |
-| App Check et restriction des clés d'API | ⏳ En cours |
+| Notifications web (clé Web Push) | ✅ Fait |
+| App Check (reCAPTCHA Enterprise) : intégré, en observation avant blocage | 🟡 En cours |
 
 ## Structure
 
@@ -92,6 +93,10 @@ Plusieurs joueurs (2 à 10) jouent à tour de rôle sur le même appareil. Avant
 - Hébergée sur Firebase Hosting : https://farkle-jeu.web.app (`firebase deploy --only hosting` après `flutter build web`).
 - Appli web installable : sur Android (Chrome) et sur ordinateur, le bouton « Installer » de l'accueil ajoute Farkle à l'écran d'accueil ; sur iPhone, l'appli explique la marche à suivre (Partager → Sur l'écran d'accueil).
 - Pas de publication sur les stores.
+
+## App Check
+
+Chaque requête vers Firebase porte un jeton App Check (reCAPTCHA Enterprise sur le web) qui prouve qu'elle vient de la vraie appli. Phase actuelle : observation (les appels sans jeton sont seulement journalisés), avant d'activer le blocage pour Firestore, Authentication et `playMove`. En local, un jeton de debug est utilisé (à enregistrer dans la console Firebase → App Check).
 
 ## Démarrage rapide
 

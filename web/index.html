@@ -26,6 +26,12 @@
   </style>
 
   <script>
+    // App Check en développement local : jeton de debug (jamais en ligne).
+    if (location.hostname === 'localhost' || location.hostname === '127.0.0.1') {
+      self.FIREBASE_APPCHECK_DEBUG_TOKEN = true;
+    }
+  </script>
+  <script>
     // Bouton « Installer l'appli » : le navigateur (Chrome, Edge, Android)
     // propose l'installation via l'événement beforeinstallprompt. On le garde
     // pour le déclencher depuis l'appli (lib/install/).
