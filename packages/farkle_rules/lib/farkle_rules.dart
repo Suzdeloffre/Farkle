@@ -1,0 +1,9 @@
+/// Règles du Farkle, partagées par l'appli (mode local, aide didactique).
+///
+/// En ligne, ces règles seront aussi appliquées côté serveur (Cloud Functions),
+/// qui fait foi : l'appli ne fait alors qu'afficher.
+library;
+
+export 'src/constants.dart';
+export 'src/scoring.dart';
+export 'src/turn.dart';

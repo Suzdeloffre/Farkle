@@ -1,28 +1,49 @@
 # Farkle
 
-Jeu de dés pour Android, inspiré de *Kingdom Come: Deliverance II*, développé en **Kotlin** avec **Jetpack Compose**.
+Jeu de dés inspiré de *Kingdom Come: Deliverance II*, en cours de refonte en **Flutter** pour Android, iOS et le web.
 
-## Fonctionnalités
+> La première version, en **Kotlin / Jetpack Compose** pour Android (jeu local à plusieurs, mode didactique), est conservée dans la branche [`version-kotlin`](https://github.com/Suzdeloffre/Farkle/tree/version-kotlin).
 
-- Parties à plusieurs joueurs, en local, à tour de rôle sur le même appareil.
-- Fonction didactique pour apprendre les règles.
-- Tableau des scores et écran de résultats final.
+## Objectif de la refonte
 
-## Architecture
+- Une seule base de code pour Android, iOS et le web.
+- Un jeu en ligne avec comptes joueurs, système d'amis et invitations à jouer envoyées par notification.
+- Un historique des parties : victoire ou défaite et points, mais pas le détail des tours.
+- Deux modes de jeu :
+  - **strict** : aucune aide ni mise en évidence des combinaisons, mais impossible de faire une action interdite ;
+  - **didactique** : combinaisons mises en évidence, à choisir au lancement de la partie. Ce choix est affiché à l'adversaire.
+- Une partie en ligne sécurisée : c'est le serveur (Firebase Cloud Functions) qui tire les dés et valide chaque action, jamais l'appli.
 
-- `model` : données et constantes du jeu
-- `game` : logique de score Farkle
-- `ui/screens` : écrans Compose (configuration, partie, règles, tableau des scores, résultats)
-- `ui/theme` : couleurs et thème Material
+## Avancement
+
+| Étape | Statut |
+|---|---|
+| Choix de la techno : Flutter + Firebase | ✅ Fait |
+| Règles du jeu portées en Dart, avec tests | ✅ Fait |
+| Projet Flutter créé (Android, iOS, web) | ✅ Fait |
+| Écrans du jeu local portés depuis la version Kotlin | ⏳ À faire |
+| Firebase : connexion et comptes | ⏳ À faire |
+| Amis et invitations, avec notifications push | ⏳ À faire |
+| Parties en ligne (Cloud Functions) | ⏳ À faire |
+| Historique et choix du mode strict ou didactique | ⏳ À faire |
+
+## Structure
+
+- `packages/farkle_rules` : règles du jeu en Dart pur, sans dépendance à Flutter.
+  - `scoring.dart` : calcul des scores, et validation des sélections (chaque dé gardé doit rapporter des points).
+  - `turn.dart` : déroulement d'un tour sous forme d'états immuables. Toute action interdite est refusée.
+- `lib/theme` : palette médiévale reprise de la version Kotlin.
+- `lib/screens` : écrans de l'appli.
 
 ## Démarrage rapide
 
-1. Ouvrir le projet dans Android Studio.
-2. Lancer l'application sur un émulateur ou un appareil Android.
-
-## Évolutions envisagées
-
-Refonte multiplateforme avec connexion, compte joueur, historique des parties et ajout d'amis (piste, pas encore commencée).
+```bash
+flutter pub get
+flutter test                                    # tests de l'appli
+(cd packages/farkle_rules && dart test)         # tests des règles
+flutter run                                     # lancer sur un appareil ou un émulateur
+flutter run -d chrome                           # lancer la version web
+```
 
 ---
 
