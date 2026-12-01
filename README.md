@@ -25,7 +25,7 @@ Jeu de dés inspiré de *Kingdom Come: Deliverance II*, en cours de refonte en *
 | Choix du mode didactique ou strict par joueur (en local) | ✅ Fait |
 | Firebase : connexion, comptes et pseudo unique | ✅ Fait |
 | Amis et invitations à jouer (mode de chacun annoncé) | ✅ Fait |
-| Notifications push (Cloud Functions) | 🟡 Prêt, déploiement en attente du forfait Blaze |
+| Notifications push (Cloud Functions, région Paris) | ✅ Fait |
 | Parties en ligne (Cloud Functions) | ⏳ À faire |
 | Historique, et mode choisi au lancement d'une partie en ligne | ⏳ À faire |
 
@@ -93,7 +93,7 @@ Cloud Functions :
 
 ```bash
 (cd functions && npm install && npm test)       # textes des notifications
-firebase deploy --only functions                # nécessite le forfait Blaze
+firebase deploy --only functions                # forfait Blaze (actif)
 ```
 
 ---

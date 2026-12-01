@@ -51,10 +51,12 @@ async function send(notice: Notice): Promise<void> {
       : [],
   );
   await Promise.all(stale.map((t) => tokensRef.doc(t).delete()));
+  const errors = res.responses.flatMap((r) => (r.error ? [r.error.code] : []));
   logger.info('notification envoyée', {
     to: notice.to,
     success: res.successCount,
     removed: stale.length,
+    errors,
   });
 }
 
