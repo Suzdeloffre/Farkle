@@ -23,7 +23,7 @@ Jeu de dés inspiré de *Kingdom Come: Deliverance II*, en cours de refonte en *
 | Projet Flutter créé (Android, iOS, web) | ✅ Fait |
 | Écrans du jeu local portés depuis la version Kotlin | ✅ Fait |
 | Choix du mode didactique ou strict par joueur (en local) | ✅ Fait |
-| Firebase : connexion et comptes | ⏳ À faire |
+| Firebase : connexion, comptes et pseudo unique | ✅ Fait |
 | Amis et invitations, avec notifications push | ⏳ À faire |
 | Parties en ligne (Cloud Functions) | ⏳ À faire |
 | Historique, et mode choisi au lancement d'une partie en ligne | ⏳ À faire |
@@ -34,7 +34,9 @@ Jeu de dés inspiré de *Kingdom Come: Deliverance II*, en cours de refonte en *
   - `scoring.dart` : calcul des scores, et validation des sélections (chaque dé gardé doit rapporter des points).
   - `turn.dart` : déroulement d'un tour sous forme d'états immuables. Toute action interdite est refusée.
   - `match.dart` : partie à plusieurs joueurs (scores cumulés, tours, vainqueur, mode de chaque joueur).
-- `lib/screens` : configuration, partie, règles, tableau des scores, résultats.
+- `lib/account` : comptes joueurs (interface, et implémentation Firebase Auth + Firestore).
+- `lib/screens` : accueil, configuration, partie, règles, tableau des scores, résultats ; `lib/screens/account` : connexion, pseudo, compte.
+- `firestore.rules` : règles de sécurité de la base.
 - `lib/widgets/die_face.dart` : dé dessiné.
 - `lib/theme` : palette médiévale reprise de la version Kotlin.
 
@@ -45,6 +47,16 @@ Plusieurs joueurs (2 à 10) jouent à tour de rôle sur le même appareil. Avant
 - **Aide didactique** : les dés qui peuvent marquer sont mis en évidence, et les combinaisons et points sont calculés.
 - **Mode strict** : aucune aide. Tous les dés sont sélectionnables, mais une sélection interdite est refusée avec un simple « Sélection invalide ».
 
+## Comptes et sécurité
+
+- Connexion par email et mot de passe, ou avec Google (Firebase Auth). La partie locale reste jouable sans compte.
+- Chaque joueur choisit un **pseudo unique**, seul nom visible des autres joueurs. L'email reste privé.
+- Données Firestore, hébergées à Paris (`europe-west9`) :
+  - `users/{uid}` : profil public (pseudo) ;
+  - `pseudos/{pseudo}` : réservation du pseudo, ce qui garantit son unicité.
+- Les **règles de sécurité** (`firestore.rules`) refusent tout par défaut. Chacun ne peut modifier que son propre profil, et le serveur vérifie qu'un pseudo n'appartient qu'à un seul joueur.
+- Le compte peut être supprimé depuis l'appli.
+
 ## Démarrage rapide
 
 ```bash
@@ -53,6 +65,14 @@ flutter test                                    # tests de l'appli
 (cd packages/farkle_rules && dart test)         # tests des règles
 flutter run                                     # lancer sur un appareil ou un émulateur
 flutter run -d chrome                           # lancer la version web
+firebase deploy --only firestore                # publier les règles de sécurité
+```
+
+Tests des règles de sécurité sur l'émulateur Firestore (Java 21 requis, par exemple celui d'Android Studio) :
+
+```bash
+(cd firestore-tests && npm install)
+JAVA_HOME=/opt/android-studio/jbr firebase emulators:exec --only firestore --project demo-farkle "node firestore-tests/rules.test.js"
 ```
 
 ---

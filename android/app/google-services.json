@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "4252832401",
+    "project_id": "farkle-bb20d",
+    "storage_bucket": "farkle-bb20d.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:4252832401:android:c2374cc4b58352120ce530",
+        "android_client_info": {
+          "package_name": "com.example.farkle"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCm_nizqvufPtxLQVA2Rf80pp1veKzCdaI"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

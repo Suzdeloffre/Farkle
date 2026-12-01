@@ -1,7 +1,9 @@
-import 'package:farkle/main.dart';
+import 'package:farkle/app.dart';
 import 'package:farkle/widgets/die_face.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+
+import 'fake_account_service.dart';
 
 /// Dés prévus à l'avance, pour des parties reproductibles.
 class ScriptedDice {
@@ -18,7 +20,11 @@ Future<void> startGame(
   tester.view.physicalSize = const Size(1080, 2400);
   tester.view.devicePixelRatio = 2.5;
   addTearDown(tester.view.reset);
-  await tester.pumpWidget(FarkleApp(rollDie: dice.roll));
+  await tester.pumpWidget(
+    FarkleApp(accounts: FakeAccountService(), rollDie: dice.roll),
+  );
+  await tester.tap(find.text('Partie locale'));
+  await tester.pumpAndSettle();
   await tester.enterText(find.byKey(const ValueKey('name-0')), 'Alice');
   await tester.enterText(find.byKey(const ValueKey('name-1')), 'Bob');
   if (firstPlayerStrict) {
@@ -33,8 +39,10 @@ DieLook lookOf(WidgetTester tester, int i) =>
 
 void main() {
   testWidgets('configuration : 2 à 10 joueurs', (tester) async {
-    await tester.pumpWidget(const FarkleApp());
-    expect(find.text('Farkle'), findsOneWidget);
+    await tester.pumpWidget(FarkleApp(accounts: FakeAccountService()));
+    await tester.tap(find.text('Partie locale'));
+    await tester.pumpAndSettle();
+    expect(find.text('Commencer la partie'), findsOneWidget);
     expect(find.text('Minimum 2 joueurs'), findsOneWidget);
     await tester.tap(find.text('+'));
     await tester.pump();

@@ -139,9 +139,17 @@ class FinalResultsScreen extends StatelessWidget {
                   MaterialPageRoute<void>(
                     builder: (_) => SetupScreen(rollDie: rollDie),
                   ),
-                  (_) => false,
+                  (route) => route.isFirst,
                 ),
                 child: const Text('Nouvelle partie'),
+              ),
+              TextButton(
+                onPressed: () =>
+                    Navigator.of(context).popUntil((route) => route.isFirst),
+                child: const Text(
+                  "Retour à l'accueil",
+                  style: TextStyle(color: MedColors.mid),
+                ),
               ),
             ],
           ),

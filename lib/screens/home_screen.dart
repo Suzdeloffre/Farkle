@@ -1,0 +1,195 @@
+import 'package:farkle_rules/farkle_rules.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../account/account_scope.dart';
+import '../account/account_service.dart';
+import '../theme/app_theme.dart';
+import 'account/account_screen.dart';
+import 'account/auth_screen.dart';
+import 'account/pseudo_screen.dart';
+import 'rules_screen.dart';
+import 'setup_screen.dart';
+
+/// Accueil : partie locale (sans compte) ou espace en ligne (avec compte).
+class HomeScreen extends StatelessWidget {
+  const HomeScreen({super.key, this.rollDie});
+
+  final DieRoller? rollDie;
+
+  @override
+  Widget build(BuildContext context) {
+    final accounts = AccountScope.of(context);
+    return Scaffold(
+      body: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            const SizedBox(height: 24),
+            const Center(
+              child: Text(
+                'Farkle',
+                style: TextStyle(
+                  fontSize: 44,
+                  fontWeight: FontWeight.bold,
+                  color: MedColors.dark,
+                  letterSpacing: 3,
+                ),
+              ),
+            ),
+            const Center(
+              child: Text(
+                'Premier à $targetScore points',
+                style: TextStyle(fontSize: 15, color: MedColors.textMuted),
+              ),
+            ),
+            const SizedBox(height: 28),
+            FilledButton(
+              style: filledStyle(MedColors.dark, fg: MedColors.gold),
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => SetupScreen(rollDie: rollDie),
+                ),
+              ),
+              child: const Text('Partie locale'),
+            ),
+            const Padding(
+              padding: EdgeInsets.only(top: 4, bottom: 20),
+              child: Text(
+                'À plusieurs, sur cet appareil. Sans compte.',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 12, color: MedColors.textMuted),
+              ),
+            ),
+            StreamBuilder<AccountUser?>(
+              stream: accounts.userChanges(),
+              initialData: accounts.currentUser,
+              builder: (context, snap) {
+                final user = snap.data;
+                return user == null
+                    ? _signedOutCard(context)
+                    : _OnlineCard(user: user, service: accounts);
+              },
+            ),
+            const SizedBox(height: 12),
+            TextButton(
+              onPressed: () => RulesScreen.open(context),
+              child: const Text(
+                'Lire les règles',
+                style: TextStyle(color: MedColors.mid),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _signedOutCard(BuildContext context) => Card(
+    color: MedColors.card,
+    child: Padding(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text(
+            'Jouer en ligne',
+            style: TextStyle(
+              fontWeight: FontWeight.bold,
+              fontSize: 16,
+              color: MedColors.dark,
+            ),
+          ),
+          const SizedBox(height: 4),
+          const Text(
+            'Créez un compte pour défier vos amis et garder '
+            "l'historique de vos parties.",
+            style: TextStyle(fontSize: 13, color: MedColors.mid),
+          ),
+          const SizedBox(height: 12),
+          FilledButton(
+            style: filledStyle(MedColors.mid, height: 48),
+            onPressed: () => Navigator.of(
+              context,
+            ).push(MaterialPageRoute<void>(builder: (_) => const AuthScreen())),
+            child: const Text('Se connecter ou créer un compte'),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+class _OnlineCard extends StatelessWidget {
+  const _OnlineCard({required this.user, required this.service});
+
+  final AccountUser user;
+  final AccountService service;
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<Profile?>(
+      stream: service.profile(user.uid),
+      builder: (context, snap) {
+        if (snap.connectionState == ConnectionState.waiting && !snap.hasData) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        final profile = snap.data;
+        return Card(
+          color: MedColors.card,
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text(
+                  'Jouer en ligne',
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 16,
+                    color: MedColors.dark,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                if (profile == null) ...[
+                  const Text(
+                    'Il ne vous reste qu’à choisir votre pseudo.',
+                    style: TextStyle(fontSize: 13, color: MedColors.mid),
+                  ),
+                  const SizedBox(height: 12),
+                  FilledButton(
+                    style: filledStyle(MedColors.green, height: 48),
+                    onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const PseudoScreen(),
+                      ),
+                    ),
+                    child: const Text('Choisir mon pseudo'),
+                  ),
+                ] else ...[
+                  Text(
+                    'Connecté en tant que ${profile.pseudo}',
+                    style: const TextStyle(fontSize: 13, color: MedColors.mid),
+                  ),
+                  const SizedBox(height: 8),
+                  const Text(
+                    'Amis, invitations et parties en ligne : bientôt.',
+                    style: TextStyle(fontSize: 12, color: MedColors.textMuted),
+                  ),
+                  const SizedBox(height: 12),
+                  OutlinedButton(
+                    onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const AccountScreen(),
+                      ),
+                    ),
+                    child: const Text('Mon compte'),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
