@@ -24,7 +24,8 @@ Jeu de dés inspiré de *Kingdom Come: Deliverance II*, en cours de refonte en *
 | Écrans du jeu local portés depuis la version Kotlin | ✅ Fait |
 | Choix du mode didactique ou strict par joueur (en local) | ✅ Fait |
 | Firebase : connexion, comptes et pseudo unique | ✅ Fait |
-| Amis et invitations, avec notifications push | ⏳ À faire |
+| Amis et invitations à jouer (mode de chacun annoncé) | ✅ Fait |
+| Notifications push (Cloud Functions) | 🟡 Prêt, déploiement en attente du forfait Blaze |
 | Parties en ligne (Cloud Functions) | ⏳ À faire |
 | Historique, et mode choisi au lancement d'une partie en ligne | ⏳ À faire |
 
@@ -36,7 +37,10 @@ Jeu de dés inspiré de *Kingdom Come: Deliverance II*, en cours de refonte en *
   - `match.dart` : partie à plusieurs joueurs (scores cumulés, tours, vainqueur, mode de chaque joueur).
 - `lib/account` : comptes joueurs (interface, et implémentation Firebase Auth + Firestore).
 - `lib/screens` : accueil, configuration, partie, règles, tableau des scores, résultats ; `lib/screens/account` : connexion, pseudo, compte.
-- `firestore.rules` : règles de sécurité de la base.
+- `lib/social` : amis et invitations (interface, et implémentation Firestore) ; `lib/screens/social` : écrans.
+- `lib/notifications` : enregistrement du jeton de notification de l'appareil.
+- `functions/` : Cloud Functions (TypeScript) qui envoient les notifications push.
+- `firestore.rules` : règles de sécurité de la base ; `firestore-tests/` : leurs tests.
 - `lib/widgets/die_face.dart` : dé dessiné.
 - `lib/theme` : palette médiévale reprise de la version Kotlin.
 
@@ -55,9 +59,19 @@ Plusieurs joueurs (2 à 10) jouent à tour de rôle sur le même appareil. Avant
   - `users/{uid}` : profil public (pseudo) ;
   - `pseudos/{pseudo}` : réservation du pseudo, ce qui garantit son unicité.
 - Les **règles de sécurité** (`firestore.rules`) refusent tout par défaut. Chacun ne peut modifier que son propre profil, et le serveur vérifie qu'un pseudo n'appartient qu'à un seul joueur.
-- Le compte peut être supprimé depuis l'appli.
+- Le compte peut être supprimé depuis l'appli (profil, amis, invitations en attente et jetons de notification compris).
+
+## Amis et invitations
+
+- Ajout d'un ami par son pseudo ; il accepte ou refuse. Si les deux s'ajoutent mutuellement, la demande est acceptée.
+- On ne peut défier qu'un ami. Celui qui invite choisit son mode (aide didactique ou strict), affiché au destinataire, qui choisit le sien en acceptant.
+- Une invitation expire au bout d'une heure.
+- Les règles de sécurité vérifient chaque étape : seul le destinataire accepte, personne ne lit les invitations des autres, etc.
+- Notifications push (demande d'ami, défi reçu, accepté ou refusé), envoyées par des Cloud Functions déclenchées par Firestore. Sur le web, elles nécessitent une clé Web Push (`--dart-define=FARKLE_VAPID_KEY=...`).
 
 ## Démarrage rapide
+
+Le projet utilise **Node 22** (fichier `.nvmrc` : `nvm use`) pour les Cloud Functions, les tests des règles et l'outil `firebase`.
 
 ```bash
 flutter pub get
@@ -73,6 +87,13 @@ Tests des règles de sécurité sur l'émulateur Firestore (Java 21 requis, par 
 ```bash
 (cd firestore-tests && npm install)
 JAVA_HOME=/opt/android-studio/jbr firebase emulators:exec --only firestore --project demo-farkle "node firestore-tests/rules.test.js"
+```
+
+Cloud Functions :
+
+```bash
+(cd functions && npm install && npm test)       # textes des notifications
+firebase deploy --only functions                # nécessite le forfait Blaze
 ```
 
 ---

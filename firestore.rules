@@ -67,5 +67,106 @@ service cloud.firestore {
         && (!existsAfter(userPath(request.auth.uid))
           || getAfter(userPath(request.auth.uid)).data.pseudoLower != name);
     }
+
+    // Jetons de notification (un document par appareil), privés.
+    match /users/{uid}/fcmTokens/{token} {
+      allow read, delete: if isOwner(uid);
+      allow create, update: if isOwner(uid)
+        && request.resource.data.keys().hasOnly(['platform', 'updatedAt'])
+        && request.resource.data.platform in ['android', 'ios', 'web']
+        && request.resource.data.updatedAt == request.time;
+    }
+
+    // ── Amis ────────────────────────────────────────────────────────────────
+
+    // Identifiant d'une paire : les deux uid triés, séparés par « _ »
+    // (même calcul que pairId() dans l'appli).
+    function pairOf(a, b) {
+      return a < b ? a + '_' + b : b + '_' + a;
+    }
+
+    function areFriends(a, b) {
+      let path = /databases/$(database)/documents/friendships/$(pairOf(a, b));
+      return exists(path) && get(path).data.status == 'accepted';
+    }
+
+    match /friendships/{pair} {
+      // Lecture par les deux joueurs concernés. Un document absent peut être
+      // lu, mais seulement pour une paire dont on fait partie.
+      allow read: if signedIn()
+        && (resource == null
+          ? request.auth.uid in pair.split('_')
+          : request.auth.uid in resource.data.users);
+
+      // Demande d'ami : envoyée par l'un des deux, vers un joueur qui a un
+      // profil, toujours en attente au départ.
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['users', 'requester', 'status', 'createdAt'])
+        && request.resource.data.requester == request.auth.uid
+        && request.resource.data.status == 'pending'
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.users is list
+        && request.resource.data.users.size() == 2
+        && request.auth.uid in request.resource.data.users
+        && request.resource.data.users[0] < request.resource.data.users[1]
+        && pair == request.resource.data.users[0] + '_' + request.resource.data.users[1]
+        && exists(userPath(request.resource.data.users[0]))
+        && exists(userPath(request.resource.data.users[1]));
+
+      // Seul le destinataire accepte.
+      allow update: if signedIn()
+        && resource.data.status == 'pending'
+        && request.auth.uid in resource.data.users
+        && request.auth.uid != resource.data.requester
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'acceptedAt'])
+        && request.resource.data.status == 'accepted'
+        && request.resource.data.acceptedAt == request.time;
+
+      // Refuser, annuler ou retirer un ami : l'un ou l'autre.
+      allow delete: if signedIn() && request.auth.uid in resource.data.users;
+    }
+
+    // ── Invitations à jouer ─────────────────────────────────────────────────
+
+    match /invites/{id} {
+      allow read: if signedIn()
+        && (resource.data.from == request.auth.uid || resource.data.to == request.auth.uid);
+
+      // On n'invite qu'un ami, en annonçant son propre mode.
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['from', 'to', 'fromDidactic', 'status', 'createdAt'])
+        && request.resource.data.from == request.auth.uid
+        && request.resource.data.to is string
+        && request.resource.data.to != request.auth.uid
+        && request.resource.data.fromDidactic is bool
+        && request.resource.data.status == 'pending'
+        && request.resource.data.createdAt == request.time
+        && areFriends(request.auth.uid, request.resource.data.to);
+
+      allow update: if signedIn()
+        && resource.data.status == 'pending'
+        && request.resource.data.respondedAt == request.time
+        && (inviteeResponds() || inviterCancels());
+
+      // Le destinataire accepte (avant expiration, en annonçant son mode)
+      // ou refuse.
+      function inviteeResponds() {
+        let changed = request.resource.data.diff(resource.data).affectedKeys();
+        return request.auth.uid == resource.data.to
+          && ((request.resource.data.status == 'accepted'
+              && changed.hasOnly(['status', 'toDidactic', 'respondedAt'])
+              && request.resource.data.toDidactic is bool
+              && request.time < resource.data.createdAt + duration.value(1, 'h'))
+            || (request.resource.data.status == 'declined'
+              && changed.hasOnly(['status', 'respondedAt'])));
+      }
+
+      // Celui qui invite peut annuler.
+      function inviterCancels() {
+        return request.auth.uid == resource.data.from
+          && request.resource.data.status == 'cancelled'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'respondedAt']);
+      }
+    }
   }
 }

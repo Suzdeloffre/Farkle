@@ -4,13 +4,16 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'fake_account_service.dart';
+import 'fake_social_service.dart';
 
 Future<FakeAccountService> openApp(WidgetTester tester) async {
   tester.view.physicalSize = const Size(1080, 2400);
   tester.view.devicePixelRatio = 2.5;
   addTearDown(tester.view.reset);
   final accounts = FakeAccountService();
-  await tester.pumpWidget(FarkleApp(accounts: accounts));
+  await tester.pumpWidget(
+    FarkleApp(accounts: accounts, social: FakeSocialService()),
+  );
   await tester.pumpAndSettle();
   return accounts;
 }

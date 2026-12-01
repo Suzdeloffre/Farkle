@@ -1,1 +1,52 @@
-{"firestore":{"rules":"firestore.rules","indexes":"firestore.indexes.json"},"emulators":{"auth":{"port":9099},"firestore":{"port":8080},"ui":{"enabled":true}},"flutter":{"platforms":{"android":{"default":{"projectId":"farkle-bb20d","appId":"1:4252832401:android:90a0d3708ddbc5d80ce530","fileOutput":"android/app/google-services.json"}},"dart":{"lib/firebase_options.dart":{"projectId":"farkle-bb20d","configurations":{"android":"1:4252832401:android:90a0d3708ddbc5d80ce530","ios":"1:4252832401:ios:f5d9c715731680180ce530","web":"1:4252832401:web:23d1182f556cbbe60ce530"}}}}}}
+{
+  "firestore": {
+    "rules": "firestore.rules",
+    "indexes": "firestore.indexes.json"
+  },
+  "emulators": {
+    "auth": {
+      "port": 9099
+    },
+    "firestore": {
+      "port": 8080
+    },
+    "ui": {
+      "enabled": true
+    }
+  },
+  "flutter": {
+    "platforms": {
+      "android": {
+        "default": {
+          "projectId": "farkle-bb20d",
+          "appId": "1:4252832401:android:90a0d3708ddbc5d80ce530",
+          "fileOutput": "android/app/google-services.json"
+        }
+      },
+      "dart": {
+        "lib/firebase_options.dart": {
+          "projectId": "farkle-bb20d",
+          "configurations": {
+            "android": "1:4252832401:android:90a0d3708ddbc5d80ce530",
+            "ios": "1:4252832401:ios:f5d9c715731680180ce530",
+            "web": "1:4252832401:web:23d1182f556cbbe60ce530"
+          }
+        }
+      }
+    }
+  },
+  "functions": [
+    {
+      "source": "functions",
+      "codebase": "default",
+      "predeploy": [
+        "npm --prefix \"$RESOURCE_DIR\" run build"
+      ],
+      "ignore": [
+        "node_modules",
+        "src",
+        "*.log"
+      ]
+    }
+  ]
+}

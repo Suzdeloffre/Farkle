@@ -10,9 +10,16 @@ import {
   initializeTestEnvironment,
 } from '@firebase/rules-unit-testing';
 import {
+  addDoc,
+  collection,
   deleteDoc,
   doc,
   getDoc,
+  getDocs,
+  query,
+  Timestamp,
+  updateDoc,
+  where,
   runTransaction,
   serverTimestamp,
   setDoc,
@@ -116,5 +123,137 @@ describe('profils et pseudos', () => {
         tx.delete(doc(a, 'pseudos', 'alice'));
       }),
     );
+  });
+});
+
+// ── Amis et invitations ─────────────────────────────────────────────────────
+
+// uid choisis pour que l'ordre alphabétique soit alice < bob < carol.
+const pair = (a, b) => (a < b ? `${a}_${b}` : `${b}_${a}`);
+
+async function seedProfiles(...uids) {
+  for (const uid of uids) await claimPseudo(db(uid), uid, uid[0].toUpperCase() + uid.slice(1));
+}
+
+async function seedFriends(a, b) {
+  await env.withSecurityRulesDisabled((ctx) =>
+    setDoc(doc(ctx.firestore(), 'friendships', pair(a, b)), {
+      users: [a, b].sort(), requester: a, status: 'accepted', createdAt: Timestamp.now(),
+    }));
+}
+
+const request = (from, to) => ({
+  users: [from, to].sort(), requester: from, status: 'pending', createdAt: serverTimestamp(),
+});
+
+describe('amis', () => {
+  test('demande puis acceptation par le destinataire seulement', async () => {
+    await seedProfiles('alice', 'bob');
+    const ref = (uid) => doc(db(uid), 'friendships', pair('alice', 'bob'));
+    await assertSucceeds(setDoc(ref('alice'), request('alice', 'bob')));
+    const accept = { status: 'accepted', acceptedAt: serverTimestamp() };
+    await assertFails(updateDoc(ref('alice'), accept)); // pas le demandeur
+    await assertSucceeds(updateDoc(ref('bob'), accept));
+  });
+
+  test('demande refusée si mal formée ou au nom de quelqu’un d’autre', async () => {
+    await seedProfiles('alice', 'bob', 'carol');
+    // Déjà acceptée d'office.
+    await assertFails(setDoc(doc(db('alice'), 'friendships', pair('alice', 'bob')),
+      { ...request('alice', 'bob'), status: 'accepted' }));
+    // Pour deux autres joueurs.
+    await assertFails(setDoc(doc(db('carol'), 'friendships', pair('alice', 'bob')),
+      { ...request('alice', 'bob'), requester: 'carol' }));
+    // Identifiant qui ne correspond pas à la paire.
+    await assertFails(setDoc(doc(db('alice'), 'friendships', 'alice_carol'), request('alice', 'bob')));
+    // Vers un joueur sans profil.
+    await assertFails(setDoc(doc(db('alice'), 'friendships', pair('alice', 'zed')), request('alice', 'zed')));
+  });
+
+  test('chacun ne voit que ses propres liens', async () => {
+    await seedProfiles('alice', 'bob', 'carol');
+    await seedFriends('alice', 'bob');
+    await assertSucceeds(getDocs(query(collection(db('alice'), 'friendships'),
+      where('users', 'array-contains', 'alice'))));
+    await assertFails(getDoc(doc(db('carol'), 'friendships', pair('alice', 'bob'))));
+    // Document absent : lisible seulement pour sa propre paire.
+    await assertSucceeds(getDoc(doc(db('carol'), 'friendships', pair('alice', 'carol'))));
+    await assertFails(getDoc(doc(db('carol'), 'friendships', 'alice_zed')));
+  });
+
+  test('retirer un ami : seulement les deux concernés', async () => {
+    await seedProfiles('alice', 'bob', 'carol');
+    await seedFriends('alice', 'bob');
+    await assertFails(deleteDoc(doc(db('carol'), 'friendships', pair('alice', 'bob'))));
+    await assertSucceeds(deleteDoc(doc(db('bob'), 'friendships', pair('alice', 'bob'))));
+  });
+});
+
+describe('invitations', () => {
+  const invite = (from, to) => ({
+    from, to, fromDidactic: false, status: 'pending', createdAt: serverTimestamp(),
+  });
+
+  test("on ne peut inviter qu'un ami", async () => {
+    await seedProfiles('alice', 'bob', 'carol');
+    await seedFriends('alice', 'bob');
+    await assertSucceeds(addDoc(collection(db('alice'), 'invites'), invite('alice', 'bob')));
+    await assertFails(addDoc(collection(db('alice'), 'invites'), invite('alice', 'carol')));
+    await assertFails(addDoc(collection(db('carol'), 'invites'), invite('alice', 'bob')));
+  });
+
+  test('le destinataire accepte avec son mode, ou refuse ; l’autre peut annuler', async () => {
+    await seedProfiles('alice', 'bob', 'carol');
+    await seedFriends('alice', 'bob');
+    const a = db('alice');
+    const ref = await addDoc(collection(a, 'invites'), invite('alice', 'bob'));
+    const asUser = (uid) => doc(db(uid), 'invites', ref.id);
+    const accept = { status: 'accepted', toDidactic: true, respondedAt: serverTimestamp() };
+
+    await assertFails(updateDoc(asUser('alice'), accept)); // pas le destinataire
+    await assertFails(updateDoc(asUser('carol'), accept));
+    await assertFails(updateDoc(asUser('bob'), { status: 'accepted', respondedAt: serverTimestamp() })); // mode manquant
+    await assertFails(updateDoc(asUser('bob'), { ...accept, fromDidactic: true })); // modifie le mode de l'autre
+    await assertSucceeds(updateDoc(asUser('bob'), accept));
+    // Plus modifiable une fois acceptée.
+    await assertFails(updateDoc(asUser('alice'), { status: 'cancelled', respondedAt: serverTimestamp() }));
+
+    const ref2 = await addDoc(collection(a, 'invites'), invite('alice', 'bob'));
+    await assertFails(updateDoc(doc(db('bob'), 'invites', ref2.id), { status: 'cancelled', respondedAt: serverTimestamp() }));
+    await assertSucceeds(updateDoc(doc(a, 'invites', ref2.id), { status: 'cancelled', respondedAt: serverTimestamp() }));
+  });
+
+  test('une invitation expirée ne peut plus être acceptée', async () => {
+    await seedProfiles('alice', 'bob');
+    await seedFriends('alice', 'bob');
+    await env.withSecurityRulesDisabled((ctx) =>
+      setDoc(doc(ctx.firestore(), 'invites', 'old'), {
+        from: 'alice', to: 'bob', fromDidactic: true, status: 'pending',
+        createdAt: Timestamp.fromMillis(Date.now() - 2 * 3600 * 1000),
+      }));
+    await assertFails(updateDoc(doc(db('bob'), 'invites', 'old'),
+      { status: 'accepted', toDidactic: false, respondedAt: serverTimestamp() }));
+    await assertSucceeds(updateDoc(doc(db('bob'), 'invites', 'old'),
+      { status: 'declined', respondedAt: serverTimestamp() }));
+  });
+
+  test('lecture : seulement les deux joueurs, et requêtes sur ses invitations', async () => {
+    await seedProfiles('alice', 'bob', 'carol');
+    await seedFriends('alice', 'bob');
+    const ref = await addDoc(collection(db('alice'), 'invites'), invite('alice', 'bob'));
+    await assertFails(getDoc(doc(db('carol'), 'invites', ref.id)));
+    await assertSucceeds(getDocs(query(collection(db('bob'), 'invites'),
+      where('to', '==', 'bob'), where('status', '==', 'pending'))));
+    await assertFails(getDocs(query(collection(db('carol'), 'invites'),
+      where('status', '==', 'pending'))));
+  });
+});
+
+describe('jetons de notification', () => {
+  test('privés à leur propriétaire', async () => {
+    const t = { platform: 'android', updatedAt: serverTimestamp() };
+    await assertSucceeds(setDoc(doc(db('alice'), 'users/alice/fcmTokens/tok1'), t));
+    await assertFails(setDoc(doc(db('bob'), 'users/alice/fcmTokens/tok2'), t));
+    await assertFails(getDoc(doc(db('bob'), 'users/alice/fcmTokens/tok1')));
   });
 });

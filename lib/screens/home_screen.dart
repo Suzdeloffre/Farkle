@@ -7,7 +7,11 @@ import '../theme/app_theme.dart';
 import 'account/account_screen.dart';
 import 'account/auth_screen.dart';
 import 'account/pseudo_screen.dart';
+import '../social/social_scope.dart';
+import '../social/social_service.dart';
 import 'rules_screen.dart';
+import 'social/friends_screen.dart';
+import 'social/invites_screen.dart';
 import 'setup_screen.dart';
 
 /// Accueil : partie locale (sans compte) ou espace en ligne (avec compte).
@@ -170,12 +174,9 @@ class _OnlineCard extends StatelessWidget {
                     'Connecté en tant que ${profile.pseudo}',
                     style: const TextStyle(fontSize: 13, color: MedColors.mid),
                   ),
-                  const SizedBox(height: 8),
-                  const Text(
-                    'Amis, invitations et parties en ligne : bientôt.',
-                    style: TextStyle(fontSize: 12, color: MedColors.textMuted),
-                  ),
                   const SizedBox(height: 12),
+                  const _SocialButtons(),
+                  const SizedBox(height: 8),
                   OutlinedButton(
                     onPressed: () => Navigator.of(context).push(
                       MaterialPageRoute<void>(
@@ -190,6 +191,61 @@ class _OnlineCard extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+}
+
+/// Accès aux amis et aux invitations, avec le nombre de demandes en attente.
+class _SocialButtons extends StatefulWidget {
+  const _SocialButtons();
+
+  @override
+  State<_SocialButtons> createState() => _SocialButtonsState();
+}
+
+class _SocialButtonsState extends State<_SocialButtons> {
+  late final Stream<List<Friendship>> _friends = SocialScope.of(context)
+      .friendships();
+  late final Stream<List<Invite>> _invites = SocialScope.of(context)
+      .pendingInvites();
+
+  Widget _button(String label, int count, Widget screen) => Expanded(
+    child: FilledButton(
+      style: filledStyle(MedColors.mid, height: 48),
+      onPressed: () =>
+          Navigator.of(context)
+              .push(MaterialPageRoute<void>(builder: (_) => screen)),
+      child: Badge(
+        isLabelVisible: count > 0,
+        label: Text('$count'),
+        offset: const Offset(14, -8),
+        child: Text(label),
+      ),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<List<Friendship>>(
+      stream: _friends,
+      builder: (context, friends) => StreamBuilder<List<Invite>>(
+        stream: _invites,
+        builder: (context, invites) {
+          final requests = (friends.data ?? const <Friendship>[])
+              .where((f) => f.status == FriendshipStatus.pending && !f.sentByMe)
+              .length;
+          final received = (invites.data ?? const <Invite>[])
+              .where((i) => !i.sentByMe)
+              .length;
+          return Row(
+            children: [
+              _button('Amis', requests, const FriendsScreen()),
+              const SizedBox(width: 8),
+              _button('Invitations', received, const InvitesScreen()),
+            ],
+          );
+        },
+      ),
     );
   }
 }

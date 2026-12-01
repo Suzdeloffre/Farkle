@@ -14,12 +14,19 @@ import 'account_service.dart';
 /// Les deux documents sont écrits dans une même transaction, et les règles
 /// Firestore vérifient qu'ils restent cohérents.
 class FirebaseAccountService implements AccountService {
-  FirebaseAccountService({FirebaseAuth? auth, FirebaseFirestore? firestore})
-    : _auth = auth ?? FirebaseAuth.instance,
-      _db = firestore ?? FirebaseFirestore.instance;
+  FirebaseAccountService({
+    FirebaseAuth? auth,
+    FirebaseFirestore? firestore,
+    this.beforeSignOut,
+  }) : _auth = auth ?? FirebaseAuth.instance,
+       _db = firestore ?? FirebaseFirestore.instance;
 
   final FirebaseAuth _auth;
   final FirebaseFirestore _db;
+
+  /// Appelé juste avant la déconnexion (par exemple pour retirer le jeton de
+  /// notification de cet appareil, tant qu'on a encore les droits).
+  final Future<void> Function()? beforeSignOut;
 
   CollectionReference<Map<String, dynamic>> get _users =>
       _db.collection('users');
@@ -106,7 +113,14 @@ class FirebaseAccountService implements AccountService {
       _guard(() => _auth.sendPasswordResetEmail(email: email.trim()));
 
   @override
-  Future<void> signOut() => _auth.signOut();
+  Future<void> signOut() async {
+    try {
+      await beforeSignOut?.call();
+    } on Exception {
+      // La déconnexion doit réussir même si le nettoyage échoue.
+    }
+    await _auth.signOut();
+  }
 
   @override
   Future<void> setPseudo(String pseudo) => _guard(() async {
@@ -146,6 +160,37 @@ class FirebaseAccountService implements AccountService {
   Future<void> deleteAccount() => _guard(() async {
     final user = _auth.currentUser;
     if (user == null) return;
+    final uid = user.uid;
+    final batch = _db.batch();
+    // Amis et demandes en cours.
+    final links = await _db
+        .collection('friendships')
+        .where('users', arrayContains: uid)
+        .get();
+    for (final d in links.docs) {
+      batch.delete(d.reference);
+    }
+    // Invitations en attente : annulées (envoyées) ou refusées (reçues).
+    for (final (field, status) in [('from', 'cancelled'), ('to', 'declined')]) {
+      final pending = await _db
+          .collection('invites')
+          .where(field, isEqualTo: uid)
+          .where('status', isEqualTo: 'pending')
+          .get();
+      for (final d in pending.docs) {
+        batch.update(d.reference, {
+          'status': status,
+          'respondedAt': FieldValue.serverTimestamp(),
+        });
+      }
+    }
+    // Jetons de notification.
+    final tokens = await _users.doc(uid).collection('fcmTokens').get();
+    for (final d in tokens.docs) {
+      batch.delete(d.reference);
+    }
+    await batch.commit();
+
     await _db.runTransaction((tx) async {
       final userRef = _users.doc(user.uid);
       final snap = await tx.get(userRef);

@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'fake_account_service.dart';
+import 'fake_social_service.dart';
 
 /// Dés prévus à l'avance, pour des parties reproductibles.
 class ScriptedDice {
@@ -21,7 +22,11 @@ Future<void> startGame(
   tester.view.devicePixelRatio = 2.5;
   addTearDown(tester.view.reset);
   await tester.pumpWidget(
-    FarkleApp(accounts: FakeAccountService(), rollDie: dice.roll),
+    FarkleApp(
+      accounts: FakeAccountService(),
+      social: FakeSocialService(),
+      rollDie: dice.roll,
+    ),
   );
   await tester.tap(find.text('Partie locale'));
   await tester.pumpAndSettle();
@@ -39,7 +44,9 @@ DieLook lookOf(WidgetTester tester, int i) =>
 
 void main() {
   testWidgets('configuration : 2 à 10 joueurs', (tester) async {
-    await tester.pumpWidget(FarkleApp(accounts: FakeAccountService()));
+    await tester.pumpWidget(
+      FarkleApp(accounts: FakeAccountService(), social: FakeSocialService()),
+    );
     await tester.tap(find.text('Partie locale'));
     await tester.pumpAndSettle();
     expect(find.text('Commencer la partie'), findsOneWidget);

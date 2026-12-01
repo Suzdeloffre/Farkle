@@ -1,0 +1,180 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../../social/social_scope.dart';
+import '../../social/social_service.dart';
+import '../../theme/app_theme.dart';
+import 'mode_choice.dart';
+
+/// Invitations à jouer en attente : reçues (accepter, refuser) et envoyées
+/// (annuler). Le mode de l'adversaire est toujours affiché.
+class InvitesScreen extends StatefulWidget {
+  const InvitesScreen({super.key});
+
+  @override
+  State<InvitesScreen> createState() => _InvitesScreenState();
+}
+
+class _InvitesScreenState extends State<InvitesScreen> {
+  bool _busy = false;
+  late final Stream<List<Invite>> _stream = SocialScope.of(context)
+      .pendingInvites();
+
+  Future<void> _do(Future<void> Function() action, {String? success}) async {
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _busy = true);
+    try {
+      await action();
+      if (success != null) {
+        messenger.showSnackBar(SnackBar(content: Text(success)));
+      }
+    } on SocialException catch (e) {
+      messenger.showSnackBar(
+        SnackBar(content: Text(e.message), backgroundColor: MedColors.red),
+      );
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _accept(Invite invite) async {
+    final social = SocialScope.of(context);
+    final didactic = await askMode(
+      context,
+      title: 'Jouer contre ${invite.otherPseudo}',
+      opponentInfo:
+          '${invite.otherPseudo} joue ${modeLabel(invite.fromDidactic)}.',
+    );
+    if (didactic == null) return;
+    await _do(
+      () => social.acceptInvite(invite.id, didactic: didactic),
+      success: 'Invitation acceptée. Les parties en ligne arrivent bientôt.',
+    );
+  }
+
+  static String _remaining(Invite i) {
+    final minutes = i.expiresAt.difference(DateTime.now()).inMinutes;
+    return minutes <= 1 ? 'expire dans un instant' : 'expire dans $minutes min';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final social = SocialScope.of(context);
+    return Scaffold(
+      appBar: AppBar(
+        backgroundColor: MedColors.dark,
+        foregroundColor: MedColors.gold,
+        title: const Text('Invitations'),
+      ),
+      body: SafeArea(
+        child: StreamBuilder<List<Invite>>(
+          stream: _stream,
+          builder: (context, snap) {
+            final all = snap.data ?? const <Invite>[];
+            final received = all.where((i) => !i.sentByMe).toList();
+            final sent = all.where((i) => i.sentByMe).toList();
+            return ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                if (snap.hasError)
+                  const Text(
+                    'Impossible de charger les invitations.',
+                    style: TextStyle(color: MedColors.red),
+                  ),
+                if (all.isEmpty && !snap.hasError)
+                  const Padding(
+                    padding: EdgeInsets.only(top: 24),
+                    child: Text(
+                      'Aucune invitation en attente.\n'
+                      'Défiez un ami depuis l’écran « Amis ».',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: MedColors.textMuted),
+                    ),
+                  ),
+                if (received.isNotEmpty) _section('Reçues'),
+                for (final i in received)
+                  Card(
+                    color: MedColors.leaderBg,
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '${i.otherPseudo} vous défie',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              color: MedColors.dark,
+                            ),
+                          ),
+                          Text(
+                            '${i.otherPseudo} joue ${modeLabel(i.fromDidactic)} · ${_remaining(i)}',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: MedColors.mid,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.end,
+                            children: [
+                              TextButton(
+                                onPressed: _busy
+                                    ? null
+                                    : () =>
+                                          _do(() => social.declineInvite(i.id)),
+                                child: const Text(
+                                  'Refuser',
+                                  style: TextStyle(color: MedColors.red),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              FilledButton(
+                                style: filledStyle(MedColors.green, height: 40)
+                                    .copyWith(
+                                      minimumSize: const WidgetStatePropertyAll(
+                                        Size(0, 40),
+                                      ),
+                                    ),
+                                onPressed: _busy ? null : () => _accept(i),
+                                child: const Text('Accepter'),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                if (sent.isNotEmpty) _section('Envoyées'),
+                for (final i in sent)
+                  ListTile(
+                    title: Text(i.otherPseudo),
+                    subtitle: Text(
+                      'Vous jouez ${modeLabel(i.fromDidactic)} · ${_remaining(i)}',
+                    ),
+                    trailing: TextButton(
+                      onPressed: _busy
+                          ? null
+                          : () => _do(() => social.cancelInvite(i.id)),
+                      child: const Text('Annuler'),
+                    ),
+                  ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _section(String title) => Padding(
+    padding: const EdgeInsets.only(top: 12, bottom: 6),
+    child: Text(
+      title,
+      style: const TextStyle(
+        fontWeight: FontWeight.bold,
+        fontSize: 15,
+        color: MedColors.dark,
+      ),
+    ),
+  );
+}
