@@ -51,6 +51,10 @@ Jeu de dés inspiré de *Kingdom Come: Deliverance II*, en cours de refonte en *
 - `lib/widgets/die_face.dart` : dé dessiné.
 - `lib/theme` : palette médiévale reprise de la version Kotlin.
 
+## Barème
+
+1 = 100 · 5 = 50 · brelan = face × 100 (1 000 pour les 1), chaque dé identique de plus double la valeur · petite suite 1-2-3-4-5 = 500 · petite suite 2-3-4-5-6 = 750 · grande suite 1-2-3-4-5-6 = 1 500. Un lancer se compte toujours de la façon qui rapporte le plus (1-2-3-4-5-5 = suite + un 5 = 550).
+
 ## Jeu local
 
 Plusieurs joueurs (2 à 10) jouent à tour de rôle sur le même appareil. Avant la partie, chaque joueur choisit son mode, et ce choix est affiché à tous pendant la partie :

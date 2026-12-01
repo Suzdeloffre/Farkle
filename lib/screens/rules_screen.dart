@@ -52,6 +52,10 @@ class RulesScreen extends StatelessWidget {
               body:
                   'As (1) seul      →    100 pts\n'
                   'Cinq (5) seul    →     50 pts\n\n'
+                  'Suites :\n'
+                  '  1-2-3-4-5      →    500 pts\n'
+                  '  2-3-4-5-6      →    750 pts\n'
+                  '  1-2-3-4-5-6    →  1 500 pts\n\n'
                   'Brelans (3 dés identiques) :\n'
                   '  Brelan de 1    →  1 000 pts\n'
                   '  Brelan de 2    →    200 pts\n'
@@ -61,7 +65,9 @@ class RulesScreen extends StatelessWidget {
                   '  Brelan de 6    →    600 pts\n\n'
                   'Chaque dé supplémentaire double la valeur :\n'
                   '  Carré de 4     =    800 pts\n'
-                  '  Quinte de 4    =  1 600 pts, etc.',
+                  '  Quinte de 4    =  1 600 pts, etc.\n\n'
+                  'Un lancer se compte toujours de la façon qui rapporte le plus : '
+                  '1-2-3-4-5-5 vaut 550 pts (suite + un 5).',
             ),
             const _RulesSection(
               title: 'Bust (échec)',

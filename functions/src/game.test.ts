@@ -132,4 +132,15 @@ describe('partie en ligne', () => {
     assert.deepEqual(g.lastEvent, { type: 'timeout', by: 'alice' });
     fails(() => forfeit(g, 'bob', 'timeout'), 'game-over');
   });
+
+  test('suites : grande suite = 6 dés de côté, petite suite + un 5', () => {
+    let g = applyMove(start(), 'alice', { type: 'roll' }, scripted([3, 1, 2, 6, 5, 4]));
+    g = applyMove(g, 'alice', { type: 'keepAndReroll', selection: [0, 1, 2, 3, 4, 5] }, scripted([1, 2, 3, 4, 5, 5]));
+    assert.equal(g.turn.turnScore, 1500);
+    assert.deepEqual(g.lastEvent, { type: 'hotDice', by: 'alice' });
+    g = applyMove(g, 'alice', { type: 'bank', selection: [0, 1, 2, 3, 4, 5] }, scripted([]));
+    assert.equal(g.scores.alice, 2050);
+    const h = applyMove(start(), 'alice', { type: 'roll' }, scripted([2, 3, 4, 5, 6, 6]));
+    fails(() => applyMove(h, 'alice', { type: 'bank', selection: [0, 1, 2, 3, 4, 5] }, scripted([])), 'invalid-selection');
+  });
 });
