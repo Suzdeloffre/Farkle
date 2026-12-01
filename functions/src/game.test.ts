@@ -8,6 +8,7 @@ import {
   MoveError,
   applyMove,
   canRerollAll,
+  forfeit,
   newGame,
   parseMove,
 } from './game';
@@ -122,5 +123,13 @@ describe('partie en ligne', () => {
     fails(() => parseMove({ type: 'bank', selection: [0.5] }), 'invalid-die');
     fails(() => parseMove({ type: 'bank', selection: [0, 1, 2, 3, 4, 5, 0] }), 'invalid-die');
     fails(() => parseMove(null), 'wrong-phase');
+  });
+
+  test('délai dépassé : le joueur dont c’est le tour perd par forfait', () => {
+    const g = forfeit(start(), 'alice', 'timeout');
+    assert.equal(g.status, 'abandoned');
+    assert.equal(g.winner, 'bob');
+    assert.deepEqual(g.lastEvent, { type: 'timeout', by: 'alice' });
+    fails(() => forfeit(g, 'bob', 'timeout'), 'game-over');
   });
 });

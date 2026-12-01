@@ -90,7 +90,10 @@ class _HistoryScreenState extends State<HistoryScreen> {
                                   Text(
                                     [
                                       _date(e.finishedAt),
-                                      if (e.abandoned) 'abandon',
+                                      if (e.timeout)
+                                        'délai de 24 h dépassé'
+                                      else if (e.abandoned)
+                                        'abandon',
                                     ].where((s) => s.isNotEmpty).join(' · '),
                                     style: const TextStyle(
                                       fontSize: 12,

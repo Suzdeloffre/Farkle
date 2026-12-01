@@ -28,7 +28,8 @@ export type GameEvent =
   | { type: 'banked'; by: string; points: number }
   | { type: 'hotDice'; by: string }
   | { type: 'won'; by: string; points: number }
-  | { type: 'abandoned'; by: string };
+  | { type: 'abandoned'; by: string }
+  | { type: 'timeout'; by: string };
 
 export type GameState = {
   players: [string, string];
@@ -168,14 +169,7 @@ export function applyMove(
   if (!g.players.includes(uid)) throw new MoveError('not-a-player');
   if (g.status !== 'active') throw new MoveError('game-over');
 
-  if (move.type === 'abandon') {
-    return {
-      ...g,
-      status: 'abandoned',
-      winner: other(g, uid),
-      lastEvent: { type: 'abandoned', by: uid },
-    };
-  }
+  if (move.type === 'abandon') return forfeit(g, uid, 'abandoned');
 
   if (g.current !== uid) throw new MoveError('not-your-turn');
   const t = g.turn;
@@ -248,4 +242,23 @@ export function parseMove(data: unknown): Move {
     default:
       throw new MoveError('wrong-phase');
   }
+}
+
+/**
+ * Partie perdue par forfait : abandon volontaire, ou délai de jeu dépassé
+ * (constaté par la tâche planifiée). L'autre joueur gagne.
+ */
+export function forfeit(
+  g: GameState,
+  loser: string,
+  reason: 'abandoned' | 'timeout',
+): GameState {
+  if (!g.players.includes(loser)) throw new MoveError('not-a-player');
+  if (g.status !== 'active') throw new MoveError('game-over');
+  return {
+    ...g,
+    status: 'abandoned',
+    winner: other(g, loser),
+    lastEvent: { type: reason, by: loser },
+  };
 }

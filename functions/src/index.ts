@@ -9,14 +9,16 @@
 import { randomInt } from 'node:crypto';
 
 import { initializeApp } from 'firebase-admin/app';
-import { FieldValue, Transaction, getFirestore } from 'firebase-admin/firestore';
+import { FieldValue, getFirestore } from 'firebase-admin/firestore';
 import { getMessaging } from 'firebase-admin/messaging';
 import { logger } from 'firebase-functions';
 import { setGlobalOptions } from 'firebase-functions/v2';
 import { onDocumentWritten } from 'firebase-functions/v2/firestore';
+import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
 
-import { GameState, MoveError, applyMove, newGame, parseMove } from './game';
+import { MoveError, applyMove, newGame, parseMove } from './game';
+import { GameDoc, runMaintenance, writeHistory } from './maintenance';
 import {
   FriendshipDoc,
   InviteDoc,
@@ -120,17 +122,15 @@ async function createGame(
       didactic: { [invite.from]: invite.fromDidactic, [invite.to]: invite.toDidactic ?? true },
       createdAt: FieldValue.serverTimestamp(),
       updatedAt: FieldValue.serverTimestamp(),
+      // Début du délai de 24 h du joueur dont c'est le tour.
+      turnStartedAt: FieldValue.serverTimestamp(),
+      reminderSent: false,
     });
   });
   logger.info('partie créée', { gameId: inviteId, first });
 }
 
 // ── Coups ───────────────────────────────────────────────────────────────────
-
-type GameDoc = GameState & {
-  pseudos: Record<string, string>;
-  didactic: Record<string, boolean>;
-};
 
 /**
  * Joue un coup : { gameId, move: { type, selection? } }.
@@ -156,8 +156,16 @@ export const playMove = onCall(async (request) => {
       if (!snap.exists) throw new HttpsError('not-found', 'Partie inconnue.');
       const current = snap.data() as GameDoc;
       const next: GameDoc = { ...current, ...applyMove(current, uid, move, secureDie) };
-      tx.set(ref, { ...next, updatedAt: FieldValue.serverTimestamp() });
-      if (next.status !== 'active') writeHistory(tx, gameId, next);
+      const turnChanged = next.current !== current.current;
+      tx.set(ref, {
+        ...next,
+        updatedAt: FieldValue.serverTimestamp(),
+        // Nouveau tour : le délai de 24 h repart de zéro.
+        ...(turnChanged
+          ? { turnStartedAt: FieldValue.serverTimestamp(), reminderSent: false }
+          : {}),
+      });
+      if (next.status !== 'active') writeHistory(db, tx, gameId, next);
       before = current;
       after = next;
     });
@@ -177,20 +185,12 @@ export const playMove = onCall(async (request) => {
   return { ok: true };
 });
 
-/** Historique de chaque joueur : résultat et points, sans le détail des tours. */
-function writeHistory(tx: Transaction, gameId: string, g: GameDoc): void {
-  for (const me of g.players) {
-    const opponent = g.players.find((p) => p !== me)!;
-    tx.set(db.doc(`users/${me}/history/${gameId}`), {
-      opponent,
-      opponentPseudo: g.pseudos[opponent],
-      won: g.winner === me,
-      myScore: g.scores[me],
-      opponentScore: g.scores[opponent],
-      myDidactic: g.didactic[me],
-      opponentDidactic: g.didactic[opponent],
-      abandoned: g.status === 'abandoned',
-      finishedAt: FieldValue.serverTimestamp(),
-    });
-  }
-}
+// ── Entretien (chaque heure) ────────────────────────────────────────────────
+
+export const maintenance = onSchedule(
+  { schedule: 'every 60 minutes', timeZone: 'Europe/Paris' },
+  async () => {
+    const report = await runMaintenance(db, new Date(), send);
+    logger.info('entretien', report);
+  },
+);

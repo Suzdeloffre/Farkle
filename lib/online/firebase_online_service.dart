@@ -56,6 +56,7 @@ class FirebaseOnlineService implements OnlineService {
               myDidactic: d['myDidactic'] as bool? ?? true,
               opponentDidactic: d['opponentDidactic'] as bool? ?? true,
               abandoned: d['abandoned'] as bool? ?? false,
+              timeout: d.data()['timeout'] as bool? ?? false,
               finishedAt: (d.data()['finishedAt'] as Timestamp?)?.toDate(),
             ),
         ],

@@ -1,5 +1,7 @@
 # Farkle
 
+**Jouer : https://farkle-jeu.web.app** (installable sur le téléphone depuis la page d'accueil)
+
 Jeu de dés inspiré de *Kingdom Come: Deliverance II*, en cours de refonte en **Flutter** pour Android, iOS et le web.
 
 > La première version, en **Kotlin / Jetpack Compose** pour Android (jeu local à plusieurs, mode didactique), est conservée dans la branche [`version-kotlin`](https://github.com/Suzdeloffre/Farkle/tree/version-kotlin).
@@ -28,7 +30,9 @@ Jeu de dés inspiré de *Kingdom Come: Deliverance II*, en cours de refonte en *
 | Notifications push (Cloud Functions, région Paris) | ✅ Fait |
 | Parties en ligne : dés tirés et coups validés par le serveur | ✅ Fait |
 | Historique des parties (résultat et points) | ✅ Fait |
-| Délai maximal par tour, nettoyage des vieilles parties et invitations | ⏳ À faire |
+| Délai de 24 h par tour (rappel à 20 h, forfait à 24 h) et nettoyage automatique | ✅ Fait |
+| Version web installable (PWA) sur farkle-jeu.web.app | ✅ Fait |
+| App Check et restriction des clés d'API | ⏳ En cours |
 
 ## Structure
 
@@ -79,7 +83,15 @@ Plusieurs joueurs (2 à 10) jouent à tour de rôle sur le même appareil. Avant
 - Chacun joue dans son mode (aide didactique ou strict), affiché à l'adversaire. En mode strict, un coup refusé par le serveur s'affiche sans explication.
 - Notification au joueur dont c'est le tour, et en fin de partie. Abandon possible à tout moment.
 - **Historique** : pour chaque partie, victoire ou défaite, points des deux joueurs et modes. Le détail des tours n'est pas conservé.
+- **Délai de 24 h par tour** : rappel au bout de 20 h, puis forfait (l'adversaire gagne, c'est noté dans l'historique). Une tâche planifiée vérifie chaque heure.
+- **Nettoyage automatique** : invitations de plus d'un jour, parties terminées depuis 7 jours (l'historique reste), jetons de notification inutilisés depuis 60 jours. La suppression d'un compte abandonne ses parties en cours.
 - Limite connue : le mode strict engage le joueur, mais ne peut pas être imposé techniquement (les dés sont visibles, une appli modifiée pourrait calculer l'aide).
+
+## Version web et installation
+
+- Hébergée sur Firebase Hosting : https://farkle-jeu.web.app (`firebase deploy --only hosting` après `flutter build web`).
+- Appli web installable : sur Android (Chrome) et sur ordinateur, le bouton « Installer » de l'accueil ajoute Farkle à l'écran d'accueil ; sur iPhone, l'appli explique la marche à suivre (Partager → Sur l'écran d'accueil).
+- Pas de publication sur les stores.
 
 ## Démarrage rapide
 
@@ -106,6 +118,13 @@ Cloud Functions :
 ```bash
 (cd functions && npm install && npm test)       # textes des notifications
 firebase deploy --only functions                # forfait Blaze (actif)
+```
+
+Test de la tâche d'entretien sur l'émulateur :
+
+```bash
+(cd functions && npm run build)
+JAVA_HOME=/opt/android-studio/jbr firebase emulators:exec --only firestore --project demo-farkle "node --test functions/lib/maintenance.emu.js"
 ```
 
 ---

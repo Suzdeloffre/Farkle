@@ -63,7 +63,11 @@ class OnlineGame {
     required this.status,
     this.winner,
     this.lastEvent,
+    this.turnStartedAt,
   });
+
+  /// Délai pour jouer son tour ; au-delà, forfait (vérifié par le serveur).
+  static const turnLimit = Duration(hours: 24);
 
   final String id;
   final List<String> players;
@@ -77,6 +81,13 @@ class OnlineGame {
   final OnlineStatus status;
   final String? winner;
   final GameEventInfo? lastEvent;
+
+  /// Début du tour en cours (null juste après l'écriture, avant confirmation).
+  final DateTime? turnStartedAt;
+
+  /// Temps restant au joueur dont c'est le tour.
+  Duration? get timeLeft =>
+      turnStartedAt?.add(turnLimit).difference(DateTime.now());
 
   String opponentOf(String uid) => players.firstWhere((p) => p != uid);
   bool get isOver => status != OnlineStatus.active;
@@ -111,6 +122,7 @@ class OnlineGame {
       ),
       status: OnlineStatus.values.byName(d['status'] as String),
       winner: d['winner'] as String?,
+      turnStartedAt: _date(d['turnStartedAt']),
       lastEvent: e == null
           ? null
           : GameEventInfo(
@@ -120,6 +132,16 @@ class OnlineGame {
               dice: e['dice'] == null ? null : ints(e['dice']),
             ),
     );
+  }
+}
+
+/// Date Firestore (Timestamp) sans dépendre du paquet Firestore ici.
+DateTime? _date(Object? v) {
+  if (v == null) return null;
+  try {
+    return (v as dynamic).toDate() as DateTime;
+  } on Object {
+    return null;
   }
 }
 
@@ -134,6 +156,7 @@ class HistoryEntry {
     required this.myDidactic,
     required this.opponentDidactic,
     required this.abandoned,
+    this.timeout = false,
     this.finishedAt,
   });
 
@@ -145,6 +168,9 @@ class HistoryEntry {
   final bool myDidactic;
   final bool opponentDidactic;
   final bool abandoned;
+
+  /// Forfait pour délai de 24 h dépassé.
+  final bool timeout;
   final DateTime? finishedAt;
 }
 

@@ -147,6 +147,16 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
                               ),
                             ),
                           ),
+                          if (_timeLeftText(g) case final left?)
+                            Center(
+                              child: Text(
+                                left,
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: MedColors.textMuted,
+                                ),
+                              ),
+                            ),
                           const SizedBox(height: 6),
                           _diceGrid(g),
                           if (_myTurn(g) && _didactic(g) && g.turn.rolled) ...[
@@ -186,6 +196,20 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
       if (a[i] != b[i]) return false;
     }
     return true;
+  }
+
+  /// Temps restant pour jouer le tour (24 h), arrondi à l'heure.
+  String? _timeLeftText(OnlineGame g) {
+    final left = g.timeLeft;
+    if (left == null) return null;
+    final who = g.current == widget.me
+        ? 'Vous avez'
+        : '${g.pseudos[g.current]} a';
+    if (left.inMinutes <= 0) return '$who dépassé le délai de 24 h.';
+    final h = left.inHours;
+    return h >= 1
+        ? '$who encore $h h pour jouer ce tour.'
+        : '$who encore ${left.inMinutes} min pour jouer ce tour.';
   }
 
   bool _myTurn(OnlineGame g) => !g.isOver && g.current == widget.me;
@@ -324,7 +348,12 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
   Widget _result(OnlineGame g) {
     final won = g.winner == widget.me;
     final opponent = g.pseudos[g.opponentOf(widget.me)] ?? 'Votre adversaire';
-    final text = g.status == OnlineStatus.abandoned
+    final timeout = g.lastEvent?.type == 'timeout';
+    final text = timeout
+        ? (won
+              ? '$opponent n’a pas joué depuis 24 h.'
+              : 'Délai de 24 h dépassé.')
+        : g.status == OnlineStatus.abandoned
         ? (won ? '$opponent a abandonné.' : 'Vous avez abandonné.')
         : (won
               ? 'Vous avez atteint $targetScore points !'

@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 
@@ -161,7 +162,26 @@ class FirebaseAccountService implements AccountService {
     final user = _auth.currentUser;
     if (user == null) return;
     final uid = user.uid;
+    // Parties en cours : abandonnées (l'adversaire gagne), via le serveur.
+    final active = await _db
+        .collection('games')
+        .where('players', arrayContains: uid)
+        .where('status', isEqualTo: 'active')
+        .get();
+    final play = FirebaseFunctions.instanceFor(region: 'europe-west9')
+        .httpsCallable('playMove');
+    for (final g in active.docs) {
+      await play.call<Object?>({
+        'gameId': g.id,
+        'move': {'type': 'abandon'},
+      });
+    }
     final batch = _db.batch();
+    // Historique personnel.
+    final history = await _users.doc(uid).collection('history').get();
+    for (final d in history.docs) {
+      batch.delete(d.reference);
+    }
     // Amis et demandes en cours.
     final links = await _db
         .collection('friendships')

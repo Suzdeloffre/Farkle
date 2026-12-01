@@ -2,6 +2,7 @@ import 'package:farkle_rules/farkle_rules.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../account/account_scope.dart';
+import '../install/install_card.dart';
 import '../account/account_service.dart';
 import '../theme/app_theme.dart';
 import 'account/account_screen.dart';
@@ -51,6 +52,7 @@ class HomeScreen extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 28),
+            const InstallCard(),
             FilledButton(
               style: filledStyle(MedColors.dark, fg: MedColors.gold),
               onPressed: () => Navigator.of(context).push(
