@@ -82,8 +82,10 @@ class TurnState {
   bool get isOver => phase == TurnPhase.busted || phase == TurnPhase.banked;
 
   /// Indices des dés encore en jeu.
-  List<int> get activeIndices =>
-      [for (var i = 0; i < numDice; i++) if (!locked.contains(i)) i];
+  List<int> get activeIndices => [
+        for (var i = 0; i < numDice; i++)
+          if (!locked.contains(i)) i
+      ];
 
   /// Règle maison reprise de la version Android : si le tout premier lancer
   /// du tour ne marque rien, on relance les 6 dés sans pénalité.
@@ -128,7 +130,9 @@ class TurnState {
 
   /// Relance gratuite des 6 dés (voir [canRerollAll]).
   TurnState rerollAll(DieRoller rollDie) {
-    if (!canRerollAll) throw const FarkleRuleException(RuleViolation.wrongPhase);
+    if (!canRerollAll) {
+      throw const FarkleRuleException(RuleViolation.wrongPhase);
+    }
     return _copy(dice: List.generate(numDice, (_) => _checkedRoll(rollDie)));
   }
 
@@ -162,7 +166,8 @@ class TurnState {
         newLocked.contains(i) ? dice[i] : _checkedRoll(rollDie),
     ];
     final rolledValues = [
-      for (var i = 0; i < numDice; i++) if (!newLocked.contains(i)) newDice[i],
+      for (var i = 0; i < numDice; i++)
+        if (!newLocked.contains(i)) newDice[i],
     ];
     final busted = !hasScoringDie(rolledValues);
 
@@ -182,7 +187,9 @@ class TurnState {
     }
     final gained = selection.isEmpty ? 0 : _scoreSelection(selection);
     final total = turnScore + gained;
-    if (total <= 0) throw const FarkleRuleException(RuleViolation.nothingToBank);
+    if (total <= 0) {
+      throw const FarkleRuleException(RuleViolation.nothingToBank);
+    }
     return _copy(
       locked: {...locked, ...selection},
       turnScore: total,

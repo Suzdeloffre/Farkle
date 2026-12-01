@@ -1,6 +1,7 @@
+import 'package:farkle_rules/farkle_rules.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'screens/home_screen.dart';
+import 'screens/setup_screen.dart';
 import 'theme/app_theme.dart';
 
 void main() {
@@ -8,7 +9,10 @@ void main() {
 }
 
 class FarkleApp extends StatelessWidget {
-  const FarkleApp({super.key});
+  const FarkleApp({super.key, this.rollDie});
+
+  /// Source des dés ; remplacée dans les tests pour des lancers prévisibles.
+  final DieRoller? rollDie;
 
   @override
   Widget build(BuildContext context) {
@@ -16,7 +20,7 @@ class FarkleApp extends StatelessWidget {
       title: 'Farkle',
       debugShowCheckedModeBanner: false,
       theme: buildAppTheme(),
-      home: const HomeScreen(),
+      home: SetupScreen(rollDie: rollDie),
     );
   }
 }

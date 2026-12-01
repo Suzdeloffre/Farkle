@@ -68,6 +68,7 @@ void main() {
   test('describeScore', () {
     expect(describeScore([]), '');
     expect(describeScore([2, 3]), 'Aucun point');
-    expect(describeScore([1, 4, 4, 4, 4]), '1x As = 100 pts  /  Carré de 4 = 800 pts');
+    expect(describeScore([1, 4, 4, 4, 4]),
+        '1x As = 100 pts  /  Carré de 4 = 800 pts');
   });
 }

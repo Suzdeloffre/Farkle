@@ -21,19 +21,29 @@ Jeu de dés inspiré de *Kingdom Come: Deliverance II*, en cours de refonte en *
 | Choix de la techno : Flutter + Firebase | ✅ Fait |
 | Règles du jeu portées en Dart, avec tests | ✅ Fait |
 | Projet Flutter créé (Android, iOS, web) | ✅ Fait |
-| Écrans du jeu local portés depuis la version Kotlin | ⏳ À faire |
+| Écrans du jeu local portés depuis la version Kotlin | ✅ Fait |
+| Choix du mode didactique ou strict par joueur (en local) | ✅ Fait |
 | Firebase : connexion et comptes | ⏳ À faire |
 | Amis et invitations, avec notifications push | ⏳ À faire |
 | Parties en ligne (Cloud Functions) | ⏳ À faire |
-| Historique et choix du mode strict ou didactique | ⏳ À faire |
+| Historique, et mode choisi au lancement d'une partie en ligne | ⏳ À faire |
 
 ## Structure
 
 - `packages/farkle_rules` : règles du jeu en Dart pur, sans dépendance à Flutter.
   - `scoring.dart` : calcul des scores, et validation des sélections (chaque dé gardé doit rapporter des points).
   - `turn.dart` : déroulement d'un tour sous forme d'états immuables. Toute action interdite est refusée.
+  - `match.dart` : partie à plusieurs joueurs (scores cumulés, tours, vainqueur, mode de chaque joueur).
+- `lib/screens` : configuration, partie, règles, tableau des scores, résultats.
+- `lib/widgets/die_face.dart` : dé dessiné.
 - `lib/theme` : palette médiévale reprise de la version Kotlin.
-- `lib/screens` : écrans de l'appli.
+
+## Jeu local
+
+Plusieurs joueurs (2 à 10) jouent à tour de rôle sur le même appareil. Avant la partie, chaque joueur choisit son mode, et ce choix est affiché à tous pendant la partie :
+
+- **Aide didactique** : les dés qui peuvent marquer sont mis en évidence, et les combinaisons et points sont calculés.
+- **Mode strict** : aucune aide. Tous les dés sont sélectionnables, mais une sélection interdite est refusée avec un simple « Sélection invalide ».
 
 ## Démarrage rapide
 

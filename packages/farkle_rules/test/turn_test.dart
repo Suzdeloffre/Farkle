@@ -87,9 +87,11 @@ void main() {
     });
 
     test('relancer avant le premier lancer, ou deux fois le premier', () {
-      expect(() => TurnState.start().bank(), violates(RuleViolation.wrongPhase));
+      expect(
+          () => TurnState.start().bank(), violates(RuleViolation.wrongPhase));
       expect(() => t.roll(scripted([])), violates(RuleViolation.wrongPhase));
-      expect(() => t.rerollAll(scripted([])), violates(RuleViolation.wrongPhase));
+      expect(
+          () => t.rerollAll(scripted([])), violates(RuleViolation.wrongPhase));
     });
   });
 

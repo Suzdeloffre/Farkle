@@ -5,5 +5,6 @@
 library;
 
 export 'src/constants.dart';
+export 'src/match.dart';
 export 'src/scoring.dart';
 export 'src/turn.dart';
