@@ -98,6 +98,24 @@ Plusieurs joueurs (2 à 10) jouent à tour de rôle sur le même appareil. Avant
 
 Chaque requête vers Firebase porte un jeton App Check (reCAPTCHA Enterprise sur le web) qui prouve qu'elle vient de la vraie appli. Phase actuelle : observation (les appels sans jeton sont seulement journalisés), avant d'activer le blocage pour Firestore, Authentication et `playMove`. En local, un jeton de debug est utilisé (à enregistrer dans la console Firebase → App Check).
 
+## Problèmes rencontrés et solutions
+
+| Problème | Solution |
+|---|---|
+| Choisir une techno multiplateforme sans serveur à héberger. | Comparaison Kotlin Multiplatform / Flutter : Flutter + Firebase (Auth, Firestore, Cloud Functions, Messaging), mieux intégrés en Flutter. |
+| Les règles du jeu existent en double : Dart (appli) et TypeScript (serveur). | Un même fichier de cas de test (`vectors.json`) vérifié des deux côtés : impossible que l'appli et le serveur divergent sans qu'un test échoue. |
+| Empêcher la triche en ligne. | Le serveur fait foi : dés tirés par une Cloud Function (générateur cryptographique), chaque coup validé côté serveur, aucune écriture directe dans une partie (règles Firestore testées). |
+| Le mode strict ne peut pas être imposé techniquement (les dés sont visibles, une appli modifiée pourrait calculer l'aide). | Transparence : le mode de chacun est affiché à l'adversaire et noté dans l'historique. |
+| La base Firestore a été créée aux États-Unis par un déploiement (création automatique). | Base vide supprimée puis recréée à Paris (`europe-west9`) après le délai imposé de 5 minutes. |
+| L'outil `firebase` autonome faisait échouer les scripts npm (il impose sa propre copie de Node). | Projet fixé sur Node 22 (`.nvmrc`) et outil `firebase` installé via npm. |
+| L'émulateur Firestore exige Java 21. | Utilisation du JDK fourni avec Android Studio (`JAVA_HOME=/opt/android-studio/jbr`). |
+| Premier déploiement des Cloud Functions refusé (permissions Eventarc pas encore propagées). | Nouvel essai quelques minutes plus tard, comme indiqué par Google. |
+| Le premier joueur étant tiré au sort, le numéro de tour avançait au mauvais moment. | Le tour de table avance au retour du joueur qui a commencé (détecté par un test). |
+| « Impossible de charger la partie » chez l'ami qui accepte un défi : l'appli lisait la partie une seconde avant que le serveur la crée, et la règle de lecture la refusait. | Lecture d'une partie absente permise (rien à révéler), test ajouté, bouton « Réessayer ». |
+| Firefox refuse de demander l'autorisation des notifications sans clic de l'utilisateur. | Carte « Activer les notifications » sur l'accueil (demande sur un clic). |
+| GitHub signale les clés d'API Firebase comme « secrets ». | Ce sont des identifiants publics du projet, présents dans toute appli publiée. Protection réelle : règles de sécurité, restriction des clés par domaine et App Check. |
+| `com.example.farkle` est refusé par les stores. | Identifiant `fr.deloffre.farkle`, applis Firebase réenregistrées. |
+
 ## Démarrage rapide
 
 Le projet utilise **Node 22** (fichier `.nvmrc` : `nvm use`) pour les Cloud Functions, les tests des règles et l'outil `firebase`.
