@@ -1,4 +1,4 @@
-// Tâche d'entretien, lancée chaque heure par onSchedule (index.ts) :
+// Tâche d'entretien, lancée toutes les 5 minutes par onSchedule (index.ts) :
 // - délai de jeu : duel : rappel après 20 h sans jouer, forfait à 24 h ;
 //   groupe : filet de sécurité du délai de 3 min (normalement un joueur appelle
 //   claimTimeout avant) ;

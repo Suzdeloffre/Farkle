@@ -100,7 +100,7 @@ Pourquoi une chance sur 4 : une partie à 4 000 points ne dure qu'environ 6 tour
 - Chacun joue dans son mode (aide didactique ou strict), affiché à l'adversaire. En mode strict, un coup refusé par le serveur s'affiche sans explication.
 - Notification au joueur dont c'est le tour, et en fin de partie. Abandon possible à tout moment.
 - **Historique** : pour chaque partie, victoire ou défaite, points des deux joueurs et modes. Le détail des tours n'est pas conservé.
-- **Délai de 24 h par tour** : rappel au bout de 20 h, puis forfait (l'adversaire gagne, c'est noté dans l'historique). Une tâche planifiée vérifie chaque heure.
+- **Délai de 24 h par tour** : rappel au bout de 20 h, puis forfait (l'adversaire gagne, c'est noté dans l'historique). Une tâche planifiée vérifie toutes les 5 minutes (elle sert aussi de filet de sécurité pour le délai de 3 min des parties en groupe).
 - **Nettoyage automatique** : invitations de plus d'un jour, parties terminées depuis 7 jours (l'historique reste), jetons de notification inutilisés depuis 60 jours. La suppression d'un compte abandonne ses parties en cours.
 - Limite connue : le mode strict engage le joueur, mais ne peut pas être imposé techniquement (les dés sont visibles, une appli modifiée pourrait calculer l'aide).
 

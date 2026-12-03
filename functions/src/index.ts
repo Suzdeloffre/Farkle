@@ -430,10 +430,10 @@ export const onTableWritten = onDocumentWritten('tables/{id}', async (event) => 
   }
 });
 
-// ── Entretien (chaque heure) ────────────────────────────────────────────────
+// ── Entretien (toutes les 5 minutes) ──────────────────────────────────────
 
 export const maintenance = onSchedule(
-  { schedule: 'every 60 minutes', timeZone: 'Europe/Paris' },
+  { schedule: 'every 5 minutes', timeZone: 'Europe/Paris' },
   async () => {
     const report = await runMaintenance(db, new Date(), send);
     logger.info('entretien', report);
