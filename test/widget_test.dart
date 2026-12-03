@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:farkle/app.dart';
 import 'package:farkle/screens/game_screen.dart';
 import 'package:farkle/widgets/dice_board.dart';
@@ -337,6 +339,41 @@ void main() {
           .onPressed,
       isNotNull,
     );
+  });
+
+  testWidgets('A-10 le vrai Henris joue un tour complet sans erreur', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 2.5;
+    addTearDown(tester.view.reset);
+    for (var seed = 0; seed < 25; seed++) {
+      final rng = Random(seed);
+      await tester.pumpWidget(
+        MaterialApp(
+          key: ValueKey('seed-$seed'),
+          home: GameScreen(
+            match: Match.start(const [
+              PlayerScore(name: henrisName, isBot: true, didactic: false),
+              PlayerScore(name: 'Alice'),
+            ]),
+            rollDie: () => rng.nextInt(6) + 1,
+            bot: HenrisBot(random: Random(seed)),
+            botStepDelay: const Duration(milliseconds: 10),
+            bustDelay: const Duration(milliseconds: 20),
+          ),
+        ),
+      );
+      var done = false;
+      for (var i = 0; i < 400 && !done; i++) {
+        await tester.pump(const Duration(milliseconds: 10));
+        done = find.text('Tableau des scores').evaluate().isNotEmpty;
+      }
+      expect(done, isTrue, reason: 'graine $seed : le tour de Henris finit');
+      expect(tester.takeException(), isNull);
+    }
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpAndSettle();
   });
 
   testWidgets('A-10 Henris fait un bust : dés rouges, message, passage', (
