@@ -9,7 +9,7 @@
 import { randomInt } from 'node:crypto';
 
 import { initializeApp } from 'firebase-admin/app';
-import { FieldValue, getFirestore } from 'firebase-admin/firestore';
+import { FieldValue, Timestamp, getFirestore } from 'firebase-admin/firestore';
 import { getMessaging } from 'firebase-admin/messaging';
 import { logger } from 'firebase-functions';
 import { setGlobalOptions } from 'firebase-functions/v2';
@@ -17,16 +17,41 @@ import { onDocumentWritten } from 'firebase-functions/v2/firestore';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
 
-import { MoveError, applyMove, newGame, parseMove } from './game';
-import { GameDoc, runMaintenance, writeHistory } from './maintenance';
+import {
+  MoveError,
+  applyMove,
+  applyTimeout,
+  isGroup,
+  isTurnExpired,
+  leaveGroup,
+  newGame,
+  parseMove,
+} from './game';
+import { GameDoc, commitGame } from './gamestore';
+import { runMaintenance } from './maintenance';
 import {
   FriendshipDoc,
   InviteDoc,
   Notice,
+  TableDoc,
+  duelTimeoutNotices,
   friendshipNotice,
-  gameNotice,
+  gameNotices,
   inviteNotice,
+  tableNotices,
 } from './messages';
+import {
+  TABLE_TTL_MS,
+  TableError,
+  assertOpen,
+  buildTable,
+  pairId,
+  parseInvitees,
+  removeSeat,
+  respond,
+  shuffle,
+  startPlan,
+} from './table';
 
 initializeApp();
 // Même région que la base Firestore (Paris).
@@ -132,24 +157,42 @@ async function createGame(
 
 // ── Coups ───────────────────────────────────────────────────────────────────
 
+/** Erreurs métier (coup ou salon) : l'appli reçoit le code seul. */
+function asHttpsError(e: unknown): unknown {
+  if (e instanceof MoveError || e instanceof TableError) {
+    // Code seul : c'est l'appli qui choisit le message (neutre en mode strict).
+    return new HttpsError('failed-precondition', e.code, { code: e.code });
+  }
+  return e;
+}
+
+function requireUid(request: { auth?: { uid: string } }): string {
+  const uid = request.auth?.uid;
+  if (!uid) throw new HttpsError('unauthenticated', 'Connexion requise.');
+  return uid;
+}
+
+function idArg(v: unknown, what: string): string {
+  if (typeof v !== 'string' || v.length === 0 || v.includes('/')) {
+    throw new HttpsError('invalid-argument', `${what} inconnu.`);
+  }
+  return v;
+}
+
 /**
  * Joue un coup : { gameId, move: { type, selection? } }.
  * Seul le joueur dont c'est le tour peut jouer (sauf abandon) ; tout coup
- * interdit est refusé sans rien modifier.
+ * interdit est refusé sans rien modifier. `{ warmup: true }` ne fait que
+ * réveiller le serveur. Les notifications partent du déclencheur onGameWritten.
  */
 // App Check obligatoire : un appel qui ne vient pas de l'appli est refusé.
 export const playMove = onCall({ enforceAppCheck: true }, async (request) => {
-  const uid = request.auth?.uid;
-  if (!uid) throw new HttpsError('unauthenticated', 'Connexion requise.');
-  const data = (request.data ?? {}) as { gameId?: unknown; move?: unknown };
-  const gameId = data.gameId;
-  if (typeof gameId !== 'string' || gameId.length === 0 || gameId.includes('/')) {
-    throw new HttpsError('invalid-argument', 'Partie inconnue.');
-  }
+  const data = (request.data ?? {}) as { gameId?: unknown; move?: unknown; warmup?: unknown };
+  if (data.warmup === true) return { ok: true };
+  const uid = requireUid(request);
+  const gameId = idArg(data.gameId, 'Partie');
 
   const ref = db.doc(`games/${gameId}`);
-  let before: GameDoc | undefined;
-  let after: GameDoc | undefined;
   try {
     const move = parseMove(data.move);
     await db.runTransaction(async (tx) => {
@@ -157,33 +200,234 @@ export const playMove = onCall({ enforceAppCheck: true }, async (request) => {
       if (!snap.exists) throw new HttpsError('not-found', 'Partie inconnue.');
       const current = snap.data() as GameDoc;
       const next: GameDoc = { ...current, ...applyMove(current, uid, move, secureDie) };
-      const turnChanged = next.current !== current.current;
-      tx.set(ref, {
-        ...next,
-        updatedAt: FieldValue.serverTimestamp(),
-        // Nouveau tour : le délai de 24 h repart de zéro.
-        ...(turnChanged
-          ? { turnStartedAt: FieldValue.serverTimestamp(), reminderSent: false }
-          : {}),
-      });
-      if (next.status !== 'active') writeHistory(db, tx, gameId, next);
-      before = current;
-      after = next;
+      commitGame(db, tx, ref, current, next);
     });
   } catch (e) {
-    if (e instanceof MoveError) {
-      // Code seul : c'est l'appli qui choisit le message (neutre en mode strict).
-      throw new HttpsError('failed-precondition', e.code, { code: e.code });
-    }
-    throw e;
-  }
-
-  if (before && after) {
-    const names = after.pseudos;
-    const notice = gameNotice(before, after, uid, gameId, (u) => names[u]);
-    if (notice) await send(notice);
+    throw asHttpsError(e);
   }
   return { ok: true };
+});
+
+/** Délai du tour dépassé, constaté par le serveur à la demande d'un joueur. */
+export const claimTimeout = onCall({ enforceAppCheck: true }, async (request) => {
+  const uid = requireUid(request);
+  const gameId = idArg((request.data as { gameId?: unknown } | undefined)?.gameId, 'Partie');
+  const ref = db.doc(`games/${gameId}`);
+  let forfeited: GameDoc | undefined;
+  try {
+    await db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists) throw new HttpsError('not-found', 'Partie inconnue.');
+      const g = snap.data() as GameDoc;
+      if (!g.players.includes(uid) || (g.removed ?? []).includes(uid)) throw new MoveError('not-a-player');
+      if (g.status !== 'active') throw new MoveError('game-over');
+      const started = g.turnStartedAt?.toMillis();
+      if (started === undefined || !isTurnExpired(g, started, Date.now())) {
+        throw new HttpsError('failed-precondition', 'too-early', { code: 'too-early' });
+      }
+      const next: GameDoc = { ...g, ...applyTimeout(g) };
+      commitGame(db, tx, ref, g, next);
+      forfeited = isGroup(g) ? undefined : next;
+    });
+  } catch (e) {
+    throw asHttpsError(e);
+  }
+  // Duel : forfait annoncé comme par l'entretien (le déclencheur l'ignore).
+  if (forfeited) {
+    const names = forfeited.pseudos;
+    for (const n of duelTimeoutNotices(forfeited, gameId, (u) => names[u])) await send(n);
+  }
+  return { ok: true };
+});
+
+// ── Parties en groupe : salons ──────────────────────────────────────────────
+
+/** Vrai si les deux joueurs sont amis (friendships/{pairId} accepté). */
+async function areFriends(a: string, b: string): Promise<boolean> {
+  const snap = await db.doc(`friendships/${pairId(a, b)}`).get();
+  return snap.exists && snap.get('status') === 'accepted';
+}
+
+export const createTable = onCall({ enforceAppCheck: true }, async (request) => {
+  const host = requireUid(request);
+  const data = (request.data ?? {}) as { invitees?: unknown; didactic?: unknown };
+  try {
+    const invitees = parseInvitees(host, data.invitees);
+    if (typeof data.didactic !== 'boolean') {
+      throw new HttpsError('invalid-argument', 'Mode inconnu.');
+    }
+    // Chaque invité doit être ami de l'hôte (pas forcément entre eux).
+    const friend = await Promise.all(invitees.map((u) => areFriends(host, u)));
+    if (friend.some((ok) => !ok)) throw new TableError('not-friend');
+    const names = await pseudos([host, ...invitees]);
+    const ref = db.collection('tables').doc();
+    const table = buildTable(host, invitees, data.didactic, Object.fromEntries(names));
+    await ref.create({
+      ...table,
+      createdAt: FieldValue.serverTimestamp(),
+      expiresAt: Timestamp.fromMillis(Date.now() + TABLE_TTL_MS),
+    });
+    return { tableId: ref.id };
+  } catch (e) {
+    throw asHttpsError(e);
+  }
+});
+
+/** Lit un salon dans une transaction. */
+async function readTable(
+  tx: FirebaseFirestore.Transaction,
+  tableId: string,
+): Promise<{ ref: FirebaseFirestore.DocumentReference; t: TableDoc; expiresAtMs: number }> {
+  const ref = db.doc(`tables/${tableId}`);
+  const snap = await tx.get(ref);
+  if (!snap.exists) throw new HttpsError('not-found', 'Salon inconnu.');
+  return {
+    ref,
+    t: snap.data() as TableDoc,
+    expiresAtMs: (snap.get('expiresAt') as Timestamp).toMillis(),
+  };
+}
+
+export const respondTable = onCall({ enforceAppCheck: true }, async (request) => {
+  const uid = requireUid(request);
+  const d = (request.data ?? {}) as { tableId?: unknown; accept?: unknown; didactic?: unknown };
+  const tableId = idArg(d.tableId, 'Salon');
+  if (typeof d.accept !== 'boolean') throw new HttpsError('invalid-argument', 'Réponse inconnue.');
+  const accept = d.accept;
+  const didactic = typeof d.didactic === 'boolean' ? d.didactic : undefined;
+  try {
+    await db.runTransaction(async (tx) => {
+      const { ref, t, expiresAtMs } = await readTable(tx, tableId);
+      assertOpen(t, Date.now(), expiresAtMs);
+      tx.update(ref, { seats: respond(t, uid, accept, didactic) });
+    });
+  } catch (e) {
+    throw asHttpsError(e);
+  }
+  return { ok: true };
+});
+
+export const startTable = onCall({ enforceAppCheck: true }, async (request) => {
+  const uid = requireUid(request);
+  const tableId = idArg((request.data as { tableId?: unknown } | undefined)?.tableId, 'Salon');
+  try {
+    await db.runTransaction(async (tx) => {
+      const { ref, t, expiresAtMs } = await readTable(tx, tableId);
+      if (t.host !== uid) throw new TableError('not-host');
+      assertOpen(t, Date.now(), expiresAtMs);
+      const { seats, joined } = startPlan(t, uid);
+      // Ordre de jeu tiré au sort : le premier de la liste commence.
+      const players = shuffle(joined, randomInt);
+      tx.create(db.doc(`games/${tableId}`), {
+        ...newGame(players, players[0], 'group'),
+        host: t.host,
+        tableId,
+        pseudos: Object.fromEntries(players.map((p) => [p, t.pseudos[p] ?? 'Un joueur'])),
+        didactic: Object.fromEntries(players.map((p) => [p, t.seats[p].didactic ?? true])),
+        createdAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp(),
+        turnStartedAt: FieldValue.serverTimestamp(),
+        reminderSent: false,
+      });
+      tx.update(ref, { seats, status: 'started', gameId: tableId });
+    });
+  } catch (e) {
+    throw asHttpsError(e);
+  }
+  return { gameId: tableId };
+});
+
+export const cancelTable = onCall({ enforceAppCheck: true }, async (request) => {
+  const uid = requireUid(request);
+  const tableId = idArg((request.data as { tableId?: unknown } | undefined)?.tableId, 'Salon');
+  try {
+    await db.runTransaction(async (tx) => {
+      const { ref, t } = await readTable(tx, tableId);
+      if (t.host !== uid) throw new TableError('not-host');
+      if (t.status !== 'lobby') throw new TableError('table-closed');
+      tx.update(ref, { status: 'cancelled' });
+    });
+  } catch (e) {
+    throw asHttpsError(e);
+  }
+  return { ok: true };
+});
+
+/** Vérifie qu'une partie de groupe active existe et que `uid` en est l'hôte. */
+function hostedGroup(g: GameDoc | undefined, uid: string): GameDoc {
+  if (!g) throw new HttpsError('not-found', 'Partie inconnue.');
+  if (!isGroup(g) || g.host !== uid) throw new TableError('not-host');
+  if (g.status !== 'active') throw new MoveError('game-over');
+  return g;
+}
+
+/** Retire un joueur : du salon (à tout moment) ou de la partie (si la question est posée). */
+export const removePlayer = onCall({ enforceAppCheck: true }, async (request) => {
+  const uid = requireUid(request);
+  const d = (request.data ?? {}) as { tableId?: unknown; gameId?: unknown; uid?: unknown };
+  const target = idArg(d.uid, 'Joueur');
+  try {
+    if (typeof d.tableId === 'string') {
+      const tableId = idArg(d.tableId, 'Salon');
+      await db.runTransaction(async (tx) => {
+        const { ref, t } = await readTable(tx, tableId);
+        if (t.status !== 'lobby') throw new TableError('table-closed');
+        tx.update(ref, { seats: removeSeat(t, uid, target) });
+      });
+    } else {
+      const gameId = idArg(d.gameId, 'Partie');
+      const ref = db.doc(`games/${gameId}`);
+      await db.runTransaction(async (tx) => {
+        const g = hostedGroup((await tx.get(ref)).data() as GameDoc | undefined, uid);
+        if (g.askHostRemove !== target) throw new TableError('not-asked');
+        commitGame(db, tx, ref, g, { ...g, ...leaveGroup(g, target, 'removed') });
+      });
+    }
+  } catch (e) {
+    throw asHttpsError(e);
+  }
+  return { ok: true };
+});
+
+/** L'hôte garde le joueur dont le tour a expiré. */
+export const keepPlayer = onCall({ enforceAppCheck: true }, async (request) => {
+  const uid = requireUid(request);
+  const d = (request.data ?? {}) as { gameId?: unknown; uid?: unknown };
+  const gameId = idArg(d.gameId, 'Partie');
+  const target = idArg(d.uid, 'Joueur');
+  const ref = db.doc(`games/${gameId}`);
+  try {
+    await db.runTransaction(async (tx) => {
+      const g = hostedGroup((await tx.get(ref)).data() as GameDoc | undefined, uid);
+      if (g.askHostRemove !== target) throw new TableError('not-asked');
+      tx.update(ref, { askHostRemove: null, updatedAt: FieldValue.serverTimestamp() });
+    });
+  } catch (e) {
+    throw asHttpsError(e);
+  }
+  return { ok: true };
+});
+
+// ── Notifications de parties et de salons (déclencheurs) ────────────────────
+
+export const onGameWritten = onDocumentWritten('games/{id}', async (event) => {
+  const before = event.data?.before.data() as GameDoc | undefined;
+  const after = event.data?.after.data() as GameDoc | undefined;
+  if (!before || !after) return;
+  const names = after.pseudos;
+  for (const n of gameNotices(before, after, event.params.id, (u) => names[u] ?? 'Un joueur')) {
+    await send(n);
+  }
+});
+
+export const onTableWritten = onDocumentWritten('tables/{id}', async (event) => {
+  const before = event.data?.before.data() as TableDoc | undefined;
+  const after = event.data?.after.data() as TableDoc | undefined;
+  if (!after) return;
+  const names = after.pseudos;
+  for (const n of tableNotices(before, after, event.params.id, (u) => names[u] ?? 'Un joueur')) {
+    await send(n);
+  }
 });
 
 // ── Entretien (chaque heure) ────────────────────────────────────────────────

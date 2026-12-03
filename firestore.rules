@@ -136,6 +136,70 @@ service cloud.firestore {
       allow read: if signedIn()
         && (resource == null || request.auth.uid in resource.data.players);
       allow write: if false;
+
+      // Sélection en direct : seul le joueur dont c'est le tour l'écrit, les
+      // autres joueurs la voient changer. Le serveur ne s'en sert jamais pour
+      // valider un coup (il reçoit la sélection avec le coup lui-même).
+      match /live/state {
+        allow read: if signedIn() && isPlayer(gameId);
+        allow create, update: if signedIn()
+          && validLive(request.resource.data, get(gamePath(gameId)).data);
+        allow delete: if false;
+      }
+
+      // Présence : « je suis sur l'écran de la partie », écrite toutes les 30 s.
+      match /presence/{uid} {
+        allow read: if signedIn() && isPlayer(gameId);
+        allow create, update: if isOwner(uid) && isPlayer(gameId) && validPresence(request.resource.data);
+        allow delete: if isOwner(uid);
+      }
+    }
+
+    function gamePath(gameId) {
+      return /databases/$(database)/documents/games/$(gameId);
+    }
+
+    function isPlayer(gameId) {
+      return exists(gamePath(gameId))
+        && request.auth.uid in get(gamePath(gameId)).data.players;
+    }
+
+    function validPresence(data) {
+      return data.keys().hasOnly(['lastSeen']) && data.lastSeen == request.time;
+    }
+
+    // Sélection valide : indices 0 à 5, sans doublon, hors dés déjà gardés
+    // (`turn.locked`), écrite par le joueur courant d'une partie active.
+    function validLive(data, game) {
+      return game.status == 'active'
+        && game.current == request.auth.uid
+        && data.keys().hasOnly(['by', 'selection', 'updatedAt'])
+        && data.by == request.auth.uid
+        && data.updatedAt == request.time
+        && data.selection is list
+        && data.selection.size() <= 6
+        && data.selection.hasOnly([0, 1, 2, 3, 4, 5])
+        && data.selection.toSet().size() == data.selection.size()
+        && !data.selection.hasAny(game.turn.locked);
+    }
+
+    // ── Salons des parties en groupe ────────────────────────────────────────
+
+    // Écrits uniquement par les Cloud Functions ; lisibles par les membres.
+    match /tables/{tableId} {
+      allow read: if signedIn() && request.auth.uid in resource.data.members;
+      allow write: if false;
+
+      match /presence/{uid} {
+        allow read: if signedIn() && isMember(tableId);
+        allow create, update: if isOwner(uid) && isMember(tableId) && validPresence(request.resource.data);
+        allow delete: if isOwner(uid);
+      }
+    }
+
+    function isMember(tableId) {
+      let path = /databases/$(database)/documents/tables/$(tableId);
+      return exists(path) && request.auth.uid in get(path).data.members;
     }
 
     // Historique : résultat et points de chaque partie, écrit par le serveur.
