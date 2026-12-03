@@ -34,6 +34,11 @@ Jeu de dés inspiré de *Kingdom Come: Deliverance II*, en cours de refonte en *
 | Version web installable (PWA) sur farkle-jeu.web.app | ✅ Fait |
 | Notifications web (clé Web Push) | ✅ Fait |
 | App Check (reCAPTCHA Enterprise) : blocage actif (99 % de requêtes vérifiées pendant l'observation) | ✅ Fait |
+| Henris le fou du roi : bot pour jouer seul (jeu local) | ✅ Fait |
+| Dés gardés à gauche, bust en deux temps (dés rouges, puis message) | ✅ Fait |
+| Parties en groupe (2 à 6 joueurs) : salon, hôte, délai de 3 min, dernier tour | ✅ Déployé, à tester à plusieurs |
+| Fluidité en ligne : sélection visible en direct, réveil du serveur, notifications hors du coup | ✅ Déployé, à tester à plusieurs |
+| Ouvrir le bon écran en touchant une notification | ⏳ À faire |
 
 ## Structure
 
