@@ -295,3 +295,105 @@ describe('parties en ligne et historique', () => {
     await assertSucceeds(deleteDoc(doc(db('alice'), 'users/alice/history/g1')));
   });
 });
+
+describe('sélection en direct (A-20, A-21)', () => {
+  const game = {
+    players: ['alice', 'bob', 'carol'], status: 'active', current: 'alice',
+    turn: { locked: [0, 1] },
+  };
+  const live = (gameId, uid, selection, by = uid) =>
+    setDoc(doc(db(uid), 'games', gameId, 'live', 'state'),
+      { by, selection, updatedAt: serverTimestamp() });
+
+  beforeEach(() =>
+    env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), 'games', 'g1'), game)));
+
+  test('A-21 : le joueur courant écrit une sélection valide, les autres la lisent', async () => {
+    await assertSucceeds(live('g1', 'alice', [2, 4]));
+    await assertSucceeds(live('g1', 'alice', []));
+    await assertSucceeds(getDoc(doc(db('bob'), 'games/g1/live/state')));
+    await assertFails(getDoc(doc(db('dave'), 'games/g1/live/state')));
+  });
+
+  test('A-21 : un autre joueur, même de la partie, ne peut pas écrire', async () => {
+    await assertFails(live('g1', 'bob', [2]));
+    await assertFails(live('g1', 'bob', [2], 'alice'));
+    await assertFails(live('g1', 'dave', [2]));
+  });
+
+  test('A-21 : indice hors 0-5, doublon, dé gardé, trop long, mauvais type : refusés', async () => {
+    await assertFails(live('g1', 'alice', [6]));
+    await assertFails(live('g1', 'alice', [-1]));
+    await assertFails(live('g1', 'alice', [2, 2]));
+    await assertFails(live('g1', 'alice', [0]));
+    await assertFails(live('g1', 'alice', [2, 1]));
+    await assertFails(live('g1', 'alice', [2, 3, 4, 5, 2, 3, 4]));
+    await assertFails(live('g1', 'alice', '2'));
+    await assertFails(live('g1', 'alice', ['2']));
+    await assertFails(live('g1', 'alice', [2.5]));
+  });
+
+  test('A-21 : champs exacts, horodatage du serveur, partie active', async () => {
+    const ref = doc(db('alice'), 'games/g1/live/state');
+    await assertFails(setDoc(ref, { by: 'alice', selection: [2], updatedAt: serverTimestamp(), extra: 1 }));
+    await assertFails(setDoc(ref, { by: 'alice', selection: [2], updatedAt: Timestamp.now() }));
+    await assertFails(setDoc(ref, { by: 'alice', selection: [2] }));
+    await env.withSecurityRulesDisabled((ctx) =>
+      updateDoc(doc(ctx.firestore(), 'games', 'g1'), { status: 'finished' }));
+    await assertFails(live('g1', 'alice', [2]));
+  });
+
+  test('A-21 : plus de droit quand la main passe', async () => {
+    await env.withSecurityRulesDisabled((ctx) =>
+      updateDoc(doc(ctx.firestore(), 'games', 'g1'), { current: 'bob' }));
+    await assertFails(live('g1', 'alice', [2]));
+    await assertSucceeds(live('g1', 'bob', [2]));
+  });
+});
+
+describe('salons et présence (A-31, A-32)', () => {
+  const table = {
+    host: 'alice', members: ['alice', 'bob', 'carol'], status: 'lobby',
+    seats: { alice: { status: 'joined' }, bob: { status: 'invited' }, carol: { status: 'invited' } },
+  };
+  beforeEach(() => env.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'tables', 't1'), table);
+    await setDoc(doc(ctx.firestore(), 'games', 'g1'),
+      { players: ['alice', 'bob'], status: 'active', current: 'alice', turn: { locked: [] } });
+  }));
+
+  test('lecture du salon par ses membres seulement', async () => {
+    await assertSucceeds(getDoc(doc(db('alice'), 'tables/t1')));
+    await assertSucceeds(getDoc(doc(db('carol'), 'tables/t1')));
+    await assertFails(getDoc(doc(db('dave'), 'tables/t1')));
+    await assertSucceeds(getDocs(query(collection(db('bob'), 'tables'),
+      where('members', 'array-contains', 'bob'))));
+  });
+
+  test('A-32 : aucune écriture directe dans un salon, pas même par l’hôte', async () => {
+    await assertFails(setDoc(doc(db('alice'), 'tables/t2'), table));
+    await assertFails(updateDoc(doc(db('alice'), 'tables/t1'), { status: 'started' }));
+    await assertFails(updateDoc(doc(db('bob'), 'tables/t1'), { 'seats.bob.status': 'joined' }));
+    await assertFails(updateDoc(doc(db('bob'), 'tables/t1'), { members: ['alice', 'bob', 'dave'] }));
+    await assertFails(deleteDoc(doc(db('alice'), 'tables/t1')));
+  });
+
+  test('présence du salon : écrite par soi, lue par les membres', async () => {
+    const mine = (uid) => doc(db(uid), 'tables/t1/presence', uid);
+    await assertSucceeds(setDoc(mine('bob'), { lastSeen: serverTimestamp() }));
+    await assertSucceeds(getDoc(doc(db('alice'), 'tables/t1/presence/bob')));
+    await assertFails(getDoc(doc(db('dave'), 'tables/t1/presence/bob')));
+    await assertFails(setDoc(doc(db('alice'), 'tables/t1/presence/bob'), { lastSeen: serverTimestamp() }));
+    await assertFails(setDoc(mine('dave'), { lastSeen: serverTimestamp() }));
+    await assertFails(setDoc(mine('bob'), { lastSeen: Timestamp.now() }));
+    await assertFails(setDoc(mine('bob'), { lastSeen: serverTimestamp(), x: 1 }));
+  });
+
+  test('présence de la partie : écrite par soi, lue par les joueurs', async () => {
+    await assertSucceeds(setDoc(doc(db('bob'), 'games/g1/presence/bob'), { lastSeen: serverTimestamp() }));
+    await assertSucceeds(getDoc(doc(db('alice'), 'games/g1/presence/bob')));
+    await assertFails(getDoc(doc(db('carol'), 'games/g1/presence/bob')));
+    await assertFails(setDoc(doc(db('carol'), 'games/g1/presence/carol'), { lastSeen: serverTimestamp() }));
+    await assertFails(setDoc(doc(db('alice'), 'games/g1/presence/bob'), { lastSeen: serverTimestamp() }));
+  });
+});
