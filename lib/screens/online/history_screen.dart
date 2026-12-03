@@ -24,6 +24,54 @@ class _HistoryScreenState extends State<HistoryScreen> {
     return '${two(d.day)}/${two(d.month)}/${d.year}';
   }
 
+  /// Partie en groupe : rang, puis score de chaque joueur.
+  Widget _groupCard(HistoryEntry e) {
+    final ranking = e.scores.keys.toList()
+      ..sort((a, b) => e.scores[b]!.compareTo(e.scores[a]!));
+    return Padding(
+      key: ValueKey('history-${e.gameId}'),
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Card(
+        color: e.won ? MedColors.winnerBg : MedColors.card,
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Partie à ${e.scores.length} joueurs : '
+                '${e.rank == 1 ? '1re place' : '${e.rank ?? '?'}e place'}',
+                style: const TextStyle(
+                  fontWeight: FontWeight.w600,
+                  color: MedColors.dark,
+                ),
+              ),
+              Text(
+                _date(e.finishedAt),
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: MedColors.textMuted,
+                ),
+              ),
+              const SizedBox(height: 4),
+              for (final uid in ranking)
+                Text(
+                  '${e.pseudos[uid] ?? 'Joueur'} : ${e.scores[uid]}'
+                  '${e.removed.contains(uid) ? ' (retiré)' : ''}',
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: e.removed.contains(uid)
+                        ? MedColors.textMuted
+                        : MedColors.dark,
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -68,75 +116,78 @@ class _HistoryScreenState extends State<HistoryScreen> {
                 ),
                 const SizedBox(height: 8),
                 for (final e in entries)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 3),
-                    child: Card(
-                      color: e.won ? MedColors.winnerBg : MedColors.card,
-                      child: Padding(
-                        padding: const EdgeInsets.all(12),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    '${e.won ? 'Victoire' : 'Défaite'} contre ${e.opponentPseudo}',
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w600,
-                                      color: MedColors.dark,
-                                    ),
-                                  ),
-                                  Text(
-                                    [
-                                      _date(e.finishedAt),
-                                      if (e.timeout)
-                                        'délai de 24 h dépassé'
-                                      else if (e.abandoned)
-                                        'abandon',
-                                    ].where((s) => s.isNotEmpty).join(' · '),
-                                    style: const TextStyle(
-                                      fontSize: 12,
-                                      color: MedColors.textMuted,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 4),
-                                  Wrap(
-                                    spacing: 6,
-                                    children: [
-                                      ModeBadge(
-                                        didactic: e.myDidactic,
-                                        onDark: false,
+                  if (e.isGroup)
+                    _groupCard(e)
+                  else
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 3),
+                      child: Card(
+                        color: e.won ? MedColors.winnerBg : MedColors.card,
+                        child: Padding(
+                          padding: const EdgeInsets.all(12),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      '${e.won ? 'Victoire' : 'Défaite'} contre ${e.opponentPseudo}',
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w600,
+                                        color: MedColors.dark,
                                       ),
-                                      Text(
-                                        'vs',
-                                        style: TextStyle(
-                                          fontSize: 10,
-                                          color: MedColors.textMuted,
+                                    ),
+                                    Text(
+                                      [
+                                        _date(e.finishedAt),
+                                        if (e.timeout)
+                                          'délai de 24 h dépassé'
+                                        else if (e.abandoned)
+                                          'abandon',
+                                      ].where((s) => s.isNotEmpty).join(' · '),
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        color: MedColors.textMuted,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Wrap(
+                                      spacing: 6,
+                                      children: [
+                                        ModeBadge(
+                                          didactic: e.myDidactic,
+                                          onDark: false,
                                         ),
-                                      ),
-                                      ModeBadge(
-                                        didactic: e.opponentDidactic,
-                                        onDark: false,
-                                      ),
-                                    ],
-                                  ),
-                                ],
+                                        Text(
+                                          'vs',
+                                          style: TextStyle(
+                                            fontSize: 10,
+                                            color: MedColors.textMuted,
+                                          ),
+                                        ),
+                                        ModeBadge(
+                                          didactic: e.opponentDidactic,
+                                          onDark: false,
+                                        ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
                               ),
-                            ),
-                            Text(
-                              '${e.myScore} – ${e.opponentScore}',
-                              style: const TextStyle(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 16,
-                                color: MedColors.dark,
+                              Text(
+                                '${e.myScore} – ${e.opponentScore}',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 16,
+                                  color: MedColors.dark,
+                                ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
                     ),
-                  ),
               ],
             );
           },

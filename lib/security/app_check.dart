@@ -22,3 +22,9 @@ Future<void> activateAppCheck() => FirebaseAppCheck.instance.activate(
       ? const AppleDebugProvider()
       : const AppleDeviceCheckProvider(),
 );
+
+/// Prépare le jeton App Check en tâche de fond : le premier coup joué n'attend
+/// plus sa génération. Toute erreur est ignorée.
+void prefetchAppCheckToken() {
+  FirebaseAppCheck.instance.getToken().then<void>((_) {}, onError: (_) {});
+}

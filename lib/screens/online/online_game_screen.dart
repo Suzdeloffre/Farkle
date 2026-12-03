@@ -52,11 +52,119 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
 
   bool get _locked => _busy || _bustEvent != null;
 
+  // Sélection en direct, présence et délai de 3 min (parties en groupe).
+  Timer? _selectTimer;
+  Timer? _beatTimer;
+  StreamSubscription<LiveSelection?>? _liveSub;
+  StreamSubscription<Map<String, DateTime>>? _presenceSub;
+  LiveSelection? _live;
+  Map<String, DateTime> _seen = {};
+  bool _setupDone = false;
+  bool _presenceStarted = false;
+  bool _claiming = false;
+  String? _askShownFor;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_setupDone) return;
+    _setupDone = true;
+    final service = OnlineScope.of(context);
+    // Réveil du serveur : sans attendre, erreurs ignorées.
+    unawaited(service.warmup(widget.gameId).catchError((Object _) {}));
+    _liveSub = service.liveSelection(widget.gameId).listen((l) {
+      if (mounted) setState(() => _live = l);
+    }, onError: (Object _) {});
+  }
+
+  /// Signal de présence toutes les 30 s, et suivi de celle des autres joueurs.
+  void _startPresence() {
+    if (_presenceStarted) return;
+    _presenceStarted = true;
+    final service = OnlineScope.of(context);
+    void beat() => unawaited(
+      service
+          .heartbeat(table: false, id: widget.gameId)
+          .catchError((Object _) {}),
+    );
+    beat();
+    _beatTimer = Timer.periodic(presenceBeat, (_) {
+      beat();
+      if (mounted) setState(() {}); // réévalue qui est absent
+    });
+    _presenceSub = service.presence(table: false, id: widget.gameId).listen((
+      m,
+    ) {
+      if (mounted) setState(() => _seen = m);
+    }, onError: (Object _) {});
+  }
+
+  /// Regroupe les clics sur 150 ms avant d'écrire la sélection.
+  void _scheduleSelect() {
+    _selectTimer?.cancel();
+    _selectTimer = Timer(const Duration(milliseconds: 150), () {
+      if (!mounted) return;
+      unawaited(
+        OnlineScope.of(context)
+            .select(widget.gameId, {..._selected})
+            .catchError((Object _) {}),
+      );
+    });
+  }
+
+  /// Le délai de 3 min est écoulé : le serveur vérifie et passe le tour.
+  Future<void> _claimTimeout(OnlineGame g) async {
+    if (_claiming) return;
+    _claiming = true;
+    try {
+      await OnlineScope.of(context).claimTimeout(g.id);
+    } on Object {
+      // « too-early » ou réseau : on réessaiera au prochain tick.
+    } finally {
+      _claiming = false;
+    }
+  }
+
+  /// Question à l'hôte : retirer le joueur dont le tour a expiré, ou le garder.
+  Future<void> _askRemove(OnlineGame g, String uid) async {
+    final name = g.pseudos[uid] ?? 'ce joueur';
+    final remove = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => AlertDialog(
+        title: Text('Retirer $name ?'),
+        content: const Text('Son tour de 3 minutes est écoulé.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Garder'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text(
+              'Retirer',
+              style: TextStyle(color: MedColors.red),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (remove == null || !mounted) return;
+    await _send(
+      g,
+      (s) => remove ? s.removeFromGame(g.id, uid) : s.keepPlayer(g.id, uid),
+    );
+  }
+
   @override
   void dispose() {
     for (final t in _timers) {
       t.cancel();
     }
+    _selectTimer?.cancel();
+    _beatTimer?.cancel();
+    _liveSub?.cancel();
+    _presenceSub?.cancel();
     super.dispose();
   }
 
@@ -99,6 +207,12 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
     });
     try {
       await action(service);
+      // Après « garder », la main reste au joueur : on efface sa sélection
+      // chez les autres (après banque, le tour est déjà passé).
+      if (tag == 'keep') {
+        _selectTimer?.cancel();
+        unawaited(service.select(g.id, {}).catchError((Object _) {}));
+      }
       if (mounted) setState(() => _selected = {});
     } on OnlineMoveException catch (e) {
       final message = switch (e.code) {
@@ -109,14 +223,18 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
         'nothing-to-bank' => 'Aucun point à mettre en banque.',
         'not-your-turn' => 'Ce n’est pas votre tour.',
         'game-over' => 'La partie est terminée.',
+        'too-early' => '',
+        'not-host' || 'not-asked' => 'Action réservée à l’hôte.',
         'network' || 'unavailable' => 'Connexion impossible, réessayez.',
         _ => 'Action impossible pour le moment.',
       };
-      messenger
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(content: Text(message), backgroundColor: MedColors.red),
-        );
+      if (message.isNotEmpty) {
+        messenger
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(content: Text(message), backgroundColor: MedColors.red),
+          );
+      }
     } finally {
       if (mounted) {
         setState(() {
@@ -133,7 +251,9 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
       builder: (context) => AlertDialog(
         title: const Text('Abandonner la partie ?'),
         content: Text(
-          '${g.pseudos[g.opponentOf(widget.me)]} sera déclaré vainqueur.',
+          g.isGroup
+              ? 'Vous quitterez la partie ; elle continuera sans vous.'
+              : '${g.pseudos[g.opponentOf(widget.me)]} sera déclaré vainqueur.',
         ),
         actions: [
           TextButton(
@@ -198,6 +318,15 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
               );
             }
             _watchEvents(g);
+            if (g.isGroup && !g.isOver) _startPresence();
+            if (g.askHostRemove == null) _askShownFor = null;
+            if (g.askHostRemove case final uid?
+                when g.host == widget.me && _askShownFor != uid && !g.isOver) {
+              _askShownFor = uid;
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (mounted) _askRemove(g, uid);
+              });
+            }
             // Nouveau lancer : la sélection en cours n'a plus de sens.
             if (_diceSeen == null || !_sameDice(_diceSeen!, g.turn.dice)) {
               _diceSeen = g.turn.dice;
@@ -210,8 +339,9 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
                   Expanded(
                     child: ListView(
                       children: [
-                        _header(g),
+                        g.isGroup ? _groupHeader(g) : _header(g),
                         const SizedBox(height: 10),
+                        if (g.isGroup && !g.isOver) ..._groupBanners(g),
                         if (_bustEvent != null) ...[
                           if (_bustMessage) ...[
                             BustMessage(detail: _bustDetail(g, _bustEvent!)),
@@ -222,7 +352,7 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
                           const SizedBox(height: 8),
                         ],
                         if (g.isOver)
-                          _result(g)
+                          (g.isGroup ? _groupResult(g) : _result(g))
                         else ...[
                           Center(
                             child: Text(
@@ -236,16 +366,26 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
                               ),
                             ),
                           ),
-                          if (_timeLeftText(g) case final left?)
-                            Center(
-                              child: Text(
-                                left,
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  color: MedColors.textMuted,
+                          if (g.isGroup)
+                            if (g.turnStartedAt case final started?)
+                              Center(
+                                child: _Countdown(
+                                  key: const ValueKey('countdown'),
+                                  endsAt: started.add(g.turnDuration),
+                                  onExpired: () => _claimTimeout(g),
                                 ),
                               ),
-                            ),
+                          if (!g.isGroup)
+                            if (_timeLeftText(g) case final left?)
+                              Center(
+                                child: Text(
+                                  left,
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    color: MedColors.textMuted,
+                                  ),
+                                ),
+                              ),
                           const SizedBox(height: 6),
                           _diceBoard(g),
                           if (_myTurn(g) && _didactic(g) && g.turn.rolled) ...[
@@ -397,6 +537,13 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
         mine
             ? 'Vous avez mis ${e.points} points en banque.'
             : '$who a mis ${e.points} points en banque.',
+      'turnTimeout' =>
+        mine
+            ? 'Délai de 3 minutes dépassé : votre tour vaut 0.'
+            : '$who n’a pas joué à temps : son tour vaut 0.',
+      'removed' =>
+        mine ? 'Vous avez été retiré de la partie.' : '$who a été retiré.',
+      'abandoned' => mine ? null : '$who a quitté la partie.',
       'hotDice' =>
         mine ? 'Les 6 dés ont été mis de côté : 6 nouveaux dés lancés !' : null,
       _ => null,
@@ -431,6 +578,196 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
                   for (final v in e.dice!)
                     DieFace(value: v, look: DieLook.rolled, size: 30),
                 ],
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // ── Parties en groupe ──────────────────────────────────────────────────────
+
+  String _name(OnlineGame g, String uid) =>
+      uid == widget.me ? 'Vous' : g.pseudos[uid] ?? 'Joueur';
+
+  List<Widget> _groupBanners(OnlineGame g) => [
+    if (g.removed.contains(widget.me)) ...[
+      _info('Vous avez été retiré de la partie.', MedColors.bustBg),
+      const SizedBox(height: 8),
+    ],
+    if (g.finalRoundBy case final by?) ...[
+      _info(
+        key: const ValueKey('final-round'),
+        'Dernier tour : ${_name(g, by)} '
+        '${by == widget.me ? 'avez' : 'a'} atteint $targetScore points. '
+        'Les autres joueurs jouent une dernière fois.',
+        MedColors.leaderBg,
+      ),
+      const SizedBox(height: 8),
+    ],
+    if (g.askHostRemove case final uid? when g.host != widget.me) ...[
+      _info(
+        'Le tour de ${_name(g, uid)} a expiré : l’hôte décide de le retirer '
+        'ou non.',
+        MedColors.leaderBg,
+      ),
+      const SizedBox(height: 8),
+    ],
+  ];
+
+  Widget _info(String text, Color color, {Key? key}) => Card(
+    key: key,
+    color: color,
+    child: Padding(
+      padding: const EdgeInsets.all(10),
+      child: Text(
+        text,
+        textAlign: TextAlign.center,
+        style: const TextStyle(
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
+          color: MedColors.dark,
+        ),
+      ),
+    ),
+  );
+
+  Widget _groupHeader(OnlineGame g) {
+    Widget row(String uid) {
+      final removed = g.removed.contains(uid);
+      final isCurrent = g.current == uid && !g.isOver && !removed;
+      final color = removed
+          ? MedColors.textMuted
+          : isCurrent
+          ? MedColors.gold
+          : MedColors.parchmentText;
+      return Padding(
+        key: ValueKey('score-$uid'),
+        padding: const EdgeInsets.symmetric(vertical: 3),
+        child: Opacity(
+          opacity: removed ? 0.5 : 1,
+          child: Row(
+            children: [
+              if (!removed)
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: Icon(
+                    Icons.circle,
+                    key: ValueKey('presence-$uid'),
+                    size: 10,
+                    color: isPresent(_seen[uid])
+                        ? const Color(0xFF7CB342)
+                        : MedColors.disabled,
+                  ),
+                ),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      removed ? '${_name(g, uid)} (retiré)' : _name(g, uid),
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: isCurrent
+                            ? FontWeight.bold
+                            : FontWeight.w500,
+                        color: color,
+                        decoration: removed ? TextDecoration.lineThrough : null,
+                      ),
+                    ),
+                    ModeBadge(didactic: g.didactic[uid] ?? true),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                '${g.scores[uid] ?? 0} / $targetScore',
+                style: TextStyle(fontSize: 13, color: color),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return Card(
+      color: MedColors.dark,
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          children: [
+            Row(
+              children: [
+                Flexible(
+                  child: Text(
+                    'Tour ${g.round}',
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: MedColors.textMuted,
+                    ),
+                  ),
+                ),
+                const Spacer(),
+                TextButton(
+                  onPressed: () => RulesScreen.open(context),
+                  child: const Text(
+                    'Règles',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: MedColors.parchmentText,
+                    ),
+                  ),
+                ),
+                if (!g.isOver && !g.removed.contains(widget.me))
+                  TextButton(
+                    onPressed: _busy ? null : () => _confirmAbandon(g),
+                    child: const Text(
+                      'Quitter',
+                      style: TextStyle(fontSize: 12, color: Color(0xFFE57373)),
+                    ),
+                  ),
+              ],
+            ),
+            for (final uid in g.players) row(uid),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _groupResult(OnlineGame g) {
+    final won = g.winner == widget.me;
+    final ranking = [...g.players]
+      ..sort((a, b) => (g.scores[b] ?? 0).compareTo(g.scores[a] ?? 0));
+    return Card(
+      color: won ? MedColors.winnerBg : MedColors.card,
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          children: [
+            Text(
+              won ? 'Victoire' : 'Partie terminée',
+              style: TextStyle(
+                fontSize: 28,
+                fontWeight: FontWeight.bold,
+                color: won ? MedColors.green : MedColors.dark,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              won
+                  ? 'Vous remportez la partie.'
+                  : '${g.pseudos[g.winner] ?? 'Un joueur'} remporte la partie.',
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 8),
+            for (var i = 0; i < ranking.length; i++)
+              Text(
+                '${i + 1}. ${_name(g, ranking[i])} : ${g.scores[ranking[i]] ?? 0}'
+                '${g.removed.contains(ranking[i]) ? ' (retiré)' : ''}',
+                style: const TextStyle(fontSize: 13, color: MedColors.dark),
               ),
           ],
         ),
@@ -488,6 +825,13 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
     final mine = _myTurn(g);
     final didactic = _didactic(g);
     final active = t.activeIndices;
+    // Les autres joueurs voient la sélection du joueur actif en direct.
+    final liveShown = !mine && _live != null && _live!.by == g.current
+        ? {
+            for (final i in _live!.selection)
+              if (i >= 0 && i < numDice && !t.locked.contains(i)) i,
+          }
+        : const <int>{};
     final scoring = mine && didactic && t.rolled
         ? {
             for (final i in scoringDiceIndices([
@@ -499,18 +843,23 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
     return DiceBoard(
       dice: t.dice,
       locked: t.locked,
-      selected: _selected,
+      selected: mine ? _selected : liveShown,
       scoring: scoring,
       rolled: t.rolled,
       canPick: mine && t.rolled && !t.canRerollAll && !_locked,
       didactic: didactic,
       rolling: mine && _busy,
       bust: bustEvent != null,
-      onToggle: (i) => setState(
-        () => _selected = _selected.contains(i)
-            ? ({..._selected}..remove(i))
-            : {..._selected, i},
-      ),
+      onToggle: !mine
+          ? null
+          : (i) {
+              setState(
+                () => _selected = _selected.contains(i)
+                    ? ({..._selected}..remove(i))
+                    : {..._selected, i},
+              );
+              _scheduleSelect();
+            },
     );
   }
 
@@ -666,5 +1015,54 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
         ),
       ),
     ];
+  }
+}
+
+/// Compte à rebours d'un tour de groupe, calculé depuis `turnStartedAt`
+/// (aucune écriture). À zéro, [onExpired] est rappelé chaque seconde jusqu'à
+/// ce que le serveur ait changé de tour.
+class _Countdown extends StatefulWidget {
+  const _Countdown({super.key, required this.endsAt, required this.onExpired});
+
+  final DateTime endsAt;
+  final VoidCallback onExpired;
+
+  @override
+  State<_Countdown> createState() => _CountdownState();
+}
+
+class _CountdownState extends State<_Countdown> {
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      setState(() {});
+      if (!widget.endsAt.isAfter(DateTime.now())) widget.onExpired();
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    var left = widget.endsAt.difference(DateTime.now());
+    if (left.isNegative) left = Duration.zero;
+    final secs = left.inSeconds + (left.inMilliseconds % 1000 > 0 ? 1 : 0);
+    final text = '${secs ~/ 60}:${(secs % 60).toString().padLeft(2, '0')}';
+    return Text(
+      'Temps restant : $text',
+      style: TextStyle(
+        fontSize: 13,
+        fontWeight: FontWeight.w600,
+        color: secs <= 30 ? MedColors.red : MedColors.textMuted,
+      ),
+    );
   }
 }
