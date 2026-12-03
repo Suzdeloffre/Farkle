@@ -64,10 +64,42 @@ class OnlineGame {
     this.winner,
     this.lastEvent,
     this.turnStartedAt,
+    this.isGroup = false,
+    this.host,
+    this.tableId,
+    this.removed = const [],
+    this.turnLimitSec = 86400,
+    this.finalRoundBy,
+    this.askHostRemove,
   });
 
-  /// Délai pour jouer son tour ; au-delà, forfait (vérifié par le serveur).
+  /// Délai d'un duel (24 h) ; un groupe a 3 min (voir [turnLimitSec]).
   static const turnLimit = Duration(hours: 24);
+
+  /// Partie en groupe (2 à 6 joueurs) ; faux pour les anciens duels.
+  final bool isGroup;
+  final String? host;
+  final String? tableId;
+
+  /// Joueurs retirés : ils ne jouent plus mais restent au classement.
+  final List<String> removed;
+
+  /// Durée d'un tour en secondes (86 400 en duel, 180 en groupe).
+  final int turnLimitSec;
+
+  /// Joueur qui a atteint 4 000 points et déclenché le dernier tour.
+  final String? finalRoundBy;
+
+  /// Joueur dont le tour a expiré : l'hôte doit le retirer ou le garder.
+  final String? askHostRemove;
+
+  Duration get turnDuration => Duration(seconds: turnLimitSec);
+
+  /// Joueurs encore en jeu, dans l'ordre de jeu.
+  List<String> get activePlayers => [
+    for (final p in players)
+      if (!removed.contains(p)) p,
+  ];
 
   final String id;
   final List<String> players;
@@ -87,7 +119,7 @@ class OnlineGame {
 
   /// Temps restant au joueur dont c'est le tour.
   Duration? get timeLeft =>
-      turnStartedAt?.add(turnLimit).difference(DateTime.now());
+      turnStartedAt?.add(turnDuration).difference(DateTime.now());
 
   String opponentOf(String uid) => players.firstWhere((p) => p != uid);
   bool get isOver => status != OnlineStatus.active;
@@ -123,6 +155,17 @@ class OnlineGame {
       status: OnlineStatus.values.byName(d['status'] as String),
       winner: d['winner'] as String?,
       turnStartedAt: _date(d['turnStartedAt']),
+      isGroup: d['kind'] == 'group',
+      host: d['host'] as String?,
+      tableId: d['tableId'] as String?,
+      removed: d['removed'] == null
+          ? const []
+          : List<String>.from(d['removed'] as List),
+      turnLimitSec: (d['turnLimitSec'] as num?)?.toInt() ?? 86400,
+      finalRoundBy: d['finalRound'] == null
+          ? null
+          : (d['finalRound'] as Map)['by'] as String?,
+      askHostRemove: d['askHostRemove'] as String?,
       lastEvent: e == null
           ? null
           : GameEventInfo(
@@ -158,7 +201,19 @@ class HistoryEntry {
     required this.abandoned,
     this.timeout = false,
     this.finishedAt,
+    this.isGroup = false,
+    this.rank,
+    this.scores = const {},
+    this.pseudos = const {},
+    this.removed = const [],
   });
+
+  /// Partie en groupe : rang, scores et pseudos de tous les joueurs.
+  final bool isGroup;
+  final int? rank;
+  final Map<String, int> scores;
+  final Map<String, String> pseudos;
+  final List<String> removed;
 
   final String gameId;
   final String opponentPseudo;
@@ -173,6 +228,84 @@ class HistoryEntry {
   final bool timeout;
   final DateTime? finishedAt;
 }
+
+/// Sélection du joueur actif, vue en direct par les autres joueurs.
+class LiveSelection {
+  const LiveSelection({required this.by, required this.selection});
+  final String by;
+  final Set<int> selection;
+}
+
+enum SeatStatus { invited, joined, declined, removed }
+
+class Seat {
+  const Seat({required this.status, this.didactic});
+  final SeatStatus status;
+  final bool? didactic;
+}
+
+enum TableStatus { lobby, started, cancelled }
+
+/// Salon d'une partie en groupe (`tables/{id}`). La partie lancée porte le
+/// même identifiant que le salon.
+class OnlineTable {
+  const OnlineTable({
+    required this.id,
+    required this.host,
+    required this.members,
+    required this.seats,
+    required this.pseudos,
+    required this.status,
+    this.gameId,
+    this.expiresAt,
+  });
+
+  final String id;
+  final String host;
+  final List<String> members;
+  final Map<String, Seat> seats;
+  final Map<String, String> pseudos;
+  final TableStatus status;
+  final String? gameId;
+  final DateTime? expiresAt;
+
+  bool get isExpired => expiresAt != null && DateTime.now().isAfter(expiresAt!);
+
+  int get joinedCount =>
+      seats.values.where((s) => s.status == SeatStatus.joined).length;
+
+  factory OnlineTable.fromMap(String id, Map<String, dynamic> d) {
+    final seats = <String, Seat>{};
+    for (final e in (d['seats'] as Map? ?? {}).entries) {
+      final m = Map<String, dynamic>.from(e.value as Map);
+      seats[e.key as String] = Seat(
+        status: SeatStatus.values.byName(m['status'] as String),
+        didactic: m['didactic'] as bool?,
+      );
+    }
+    return OnlineTable(
+      id: id,
+      host: d['host'] as String,
+      members: List<String>.from(d['members'] as List? ?? const []),
+      seats: seats,
+      pseudos: (d['pseudos'] as Map? ?? {}).map(
+        (k, v) => MapEntry(k as String, (v as String?) ?? 'Joueur'),
+      ),
+      status: TableStatus.values.byName(d['status'] as String? ?? 'lobby'),
+      gameId: d['gameId'] as String?,
+      expiresAt: _date(d['expiresAt']),
+    );
+  }
+}
+
+/// Un joueur est absent s'il n'a pas donné signe de vie depuis 75 s.
+const presenceTimeout = Duration(seconds: 75);
+
+/// Fréquence du signal de présence.
+const presenceBeat = Duration(seconds: 30);
+
+bool isPresent(DateTime? lastSeen) =>
+    lastSeen != null && DateTime.now().difference(lastSeen) <= presenceTimeout;
 
 /// Coup refusé par le serveur. [code] : not-your-turn, wrong-phase,
 /// invalid-die, invalid-selection, nothing-to-bank, game-over, network…
@@ -198,4 +331,51 @@ abstract class OnlineService {
   Future<void> keepAndReroll(String gameId, Set<int> selection);
   Future<void> bank(String gameId, Set<int> selection);
   Future<void> abandon(String gameId);
+
+  // ── Sélection en direct, réveil, présence ────────────────────────────────
+
+  /// Publie la sélection du joueur actif (regroupée par l'appelant).
+  Future<void> select(String gameId, Set<int> selection);
+
+  /// Sélection du joueur actif, en direct (null tant qu'il n'y en a pas).
+  Stream<LiveSelection?> liveSelection(String gameId);
+
+  /// Réveille le serveur (`playMove` avec `warmup`) ; les erreurs sont ignorées.
+  Future<void> warmup(String gameId);
+
+  /// Signal de présence ([table] : salon, sinon partie).
+  Future<void> heartbeat({required bool table, required String id});
+
+  /// Dernière présence de chaque joueur (uid → lastSeen).
+  Stream<Map<String, DateTime>> presence({
+    required bool table,
+    required String id,
+  });
+
+  // ── Parties en groupe ────────────────────────────────────────────────────
+
+  /// Salons ouverts auxquels je participe (invité ou hôte).
+  Stream<List<OnlineTable>> myTables();
+  Stream<OnlineTable?> table(String id);
+
+  /// Crée un salon et invite [invitees] (1 à 5 amis) ; renvoie son id.
+  Future<String> createTable({
+    required List<String> invitees,
+    required bool didactic,
+  });
+  Future<void> respondTable(
+    String tableId, {
+    required bool accept,
+    bool? didactic,
+  });
+
+  /// Lance la partie ; renvoie l'id de la partie.
+  Future<String> startTable(String tableId);
+  Future<void> cancelTable(String tableId);
+  Future<void> removeFromTable(String tableId, String uid);
+  Future<void> removeFromGame(String gameId, String uid);
+  Future<void> keepPlayer(String gameId, String uid);
+
+  /// Demande au serveur de passer le tour d'un joueur trop lent.
+  Future<void> claimTimeout(String gameId);
 }
