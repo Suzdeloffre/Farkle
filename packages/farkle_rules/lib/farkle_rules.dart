@@ -4,6 +4,7 @@
 /// qui fait foi : l'appli ne fait alors qu'afficher.
 library;
 
+export 'src/bot.dart';
 export 'src/constants.dart';
 export 'src/match.dart';
 export 'src/scoring.dart';

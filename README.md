@@ -62,6 +62,18 @@ Plusieurs joueurs (2 à 10) jouent à tour de rôle sur le même appareil. Avant
 - **Aide didactique** : les dés qui peuvent marquer sont mis en évidence, et les combinaisons et points sont calculés.
 - **Mode strict** : aucune aide. Tous les dés sont sélectionnables, mais une sélection interdite est refusée avec un simple « Sélection invalide ».
 
+## Henris le fou du roi
+
+Henris est le bot du jeu local. Ses règles de décision (scénarios A-01 à A-09 de `docs/tests/ACCEPTATION.md`) :
+
+- premier lancer sans points : relance gratuite des 6 dés ;
+- s'il peut gagner en banquant, il banque ;
+- il garde tous les dés si tous marquent (dés chauds), sinon une petite suite, sinon le brelan (ou plus), sinon un seul dé (un 1, à défaut un 5) ; avec un brelan d'au moins 400 points, il ajoute les 1 et les 5 restants s'il y en a moins de 3 ;
+- avec 3, 4 ou 5 dés restants, il relance tant que le tour vaut moins de 400, 1 000 ou 2 000 points, sinon il banque ;
+- avec 2 dés ou moins à relancer, il banque, sauf une fois sur 4 : c'est la **folie**, il relance quand même et lance une phrase de bouffon.
+
+Pourquoi une chance sur 4 : une partie à 4 000 points ne dure qu'environ 6 tours pour Henris (6,5 en simulation), et il se retrouve environ 4 fois par partie avec 2 dés ou moins à relancer. Une chance sur 4 à chaque occasion donne en moyenne une folie par partie (1,06 en simulation de 2 000 parties Henris contre Henris ; 84 % des parties en ont au moins une, simulation de 4 000 parties). Une folie plus fréquente le ferait perdre trop souvent, une plus rare ne se verrait presque jamais.
+
 ## Comptes et sécurité
 
 - Connexion par email et mot de passe, ou avec Google (Firebase Auth). La partie locale reste jouable sans compte.
@@ -88,7 +100,7 @@ Plusieurs joueurs (2 à 10) jouent à tour de rôle sur le même appareil. Avant
 - Chacun joue dans son mode (aide didactique ou strict), affiché à l'adversaire. En mode strict, un coup refusé par le serveur s'affiche sans explication.
 - Notification au joueur dont c'est le tour, et en fin de partie. Abandon possible à tout moment.
 - **Historique** : pour chaque partie, victoire ou défaite, points des deux joueurs et modes. Le détail des tours n'est pas conservé.
-- **Délai de 24 h par tour** : rappel au bout de 20 h, puis forfait (l'adversaire gagne, c'est noté dans l'historique). Une tâche planifiée vérifie chaque heure.
+- **Délai de 24 h par tour** : rappel au bout de 20 h, puis forfait (l'adversaire gagne, c'est noté dans l'historique). Une tâche planifiée vérifie toutes les 5 minutes (elle sert aussi de filet de sécurité pour le délai de 3 min des parties en groupe).
 - **Nettoyage automatique** : invitations de plus d'un jour, parties terminées depuis 7 jours (l'historique reste), jetons de notification inutilisés depuis 60 jours. La suppression d'un compte abandonne ses parties en cours.
 - Limite connue : le mode strict engage le joueur, mais ne peut pas être imposé techniquement (les dés sont visibles, une appli modifiée pourrait calculer l'aide).
 

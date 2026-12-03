@@ -93,3 +93,61 @@ test('nettoyage : vieilles invitations, parties terminées, jetons inutilisés',
   assert.equal((await db.doc('users/bob/history/done-old').get()).exists, true, "l'historique reste");
   assert.equal((await db.doc('users/alice/fcmTokens/new').get()).exists, true);
 });
+
+const groupGame = (id: string, startedMinutesAgo: number, extra: object = {}) =>
+  db.doc(`games/${id}`).set({
+    ...newGame(['alice', 'bob', 'carl'], 'alice', 'group'),
+    host: 'alice',
+    pseudos: { alice: 'Alice', bob: 'Bob', carl: 'Carl' },
+    didactic: { alice: true, bob: true, carl: false },
+    turnStartedAt: Timestamp.fromMillis(now.getTime() - startedMinutesAgo * 60_000),
+    reminderSent: false,
+    updatedAt: hoursAgo(0),
+    ...extra,
+  });
+
+test('A-33 : groupe, filet de sécurité : tour à 0 après 3 min, question à l’hôte', async () => {
+  await groupGame('t1', 4);
+  await groupGame('t2', 1); // tour récent : intact
+  const r = await runMaintenance(db, now, async () => {});
+  assert.equal(r.groupTimeouts, 1);
+  const g = (await db.doc('games/t1').get()).data()!;
+  assert.equal(g.current, 'bob');
+  assert.deepEqual(g.turns.alice, [0]);
+  assert.equal(g.askHostRemove, 'alice');
+  assert.equal(g.status, 'active');
+  assert.equal((await db.doc('games/t2').get()).get('current'), 'alice');
+  assert.equal(r.forfeited, 0, 'pas de forfait de 24 h pour un groupe');
+});
+
+test('A-35 : historique d’une partie en groupe : rang, scores, retirés', async () => {
+  await groupGame('t1', 4, {
+    scores: { alice: 4100, bob: 900, carl: 500 },
+    removed: ['bob'],
+    finalRound: { by: 'alice' },
+    current: 'carl',
+  });
+  await runMaintenance(db, now, async () => {});
+  const g = (await db.doc('games/t1').get()).data()!;
+  assert.equal(g.status, 'finished');
+  assert.equal(g.winner, 'alice');
+  const bob = (await db.doc('users/bob/history/t1').get()).data()!;
+  assert.deepEqual(
+    { kind: bob.kind, rank: bob.rank, won: bob.won, removed: bob.removed },
+    { kind: 'group', rank: 3, won: false, removed: ['bob'] },
+  );
+  assert.equal((await db.doc('users/alice/history/t1').get()).get('rank'), 1);
+  assert.equal((await db.doc('users/carl/history/t1').get()).get('rank'), 2);
+  assert.deepEqual((await db.doc('users/carl/history/t1').get()).get('scores'), g.scores);
+});
+
+test('nettoyage : salons expirés (et leur présence)', async () => {
+  await db.doc('tables/old').set({ host: 'alice', members: ['alice'], expiresAt: hoursAgo(1) });
+  await db.doc('tables/old/presence/alice').set({ lastSeen: hoursAgo(2) });
+  await db.doc('tables/new').set({ host: 'alice', members: ['alice'], expiresAt: Timestamp.fromMillis(now.getTime() + 3600_000) });
+  const r = await runMaintenance(db, now, async () => {});
+  assert.equal(r.tablesDeleted, 1);
+  assert.equal((await db.doc('tables/old').get()).exists, false);
+  assert.equal((await db.doc('tables/old/presence/alice').get()).exists, false);
+  assert.equal((await db.doc('tables/new').get()).exists, true);
+});

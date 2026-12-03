@@ -1,16 +1,19 @@
-// Tâche d'entretien, lancée chaque heure par onSchedule (index.ts) :
-// - délai de jeu : rappel au joueur après 20 h sans jouer, forfait à 24 h ;
+// Tâche d'entretien, lancée toutes les 5 minutes par onSchedule (index.ts) :
+// - délai de jeu : duel : rappel après 20 h sans jouer, forfait à 24 h ;
+//   groupe : filet de sécurité du délai de 3 min (normalement un joueur appelle
+//   claimTimeout avant) ;
 // - nettoyage : invitations de plus d'un jour, parties terminées depuis plus
-//   de 7 jours (l'historique des joueurs reste), jetons de notification
+//   de 7 jours (l'historique des joueurs reste), salons expirés, jetons de notification
 //   inutilisés depuis 60 jours.
 //
 // Séparée des déclencheurs pour être testée sur l'émulateur
 // (maintenance.emu.test.ts).
 
-import { FieldValue, Firestore, Timestamp, Transaction } from 'firebase-admin/firestore';
+import { Firestore, Timestamp } from 'firebase-admin/firestore';
 
-import { GameState, forfeit } from './game';
-import { Notice } from './messages';
+import { GROUP_TURN_LIMIT_SEC, applyTimeout, isTurnExpired } from './game';
+import { GameDoc, commitGame } from './gamestore';
+import { Notice, duelTimeoutNotices } from './messages';
 
 const HOUR = 3600 * 1000;
 const DAY = 24 * HOUR;
@@ -21,40 +24,11 @@ export const INVITE_RETENTION = DAY;
 export const GAME_RETENTION = 7 * DAY;
 export const TOKEN_RETENTION = 60 * DAY;
 
-export type GameDoc = GameState & {
-  pseudos: Record<string, string>;
-  didactic: Record<string, boolean>;
-  turnStartedAt?: Timestamp;
-  reminderSent?: boolean;
-};
-
-/** Historique de chaque joueur : résultat et points, sans le détail des tours. */
-export function writeHistory(
-  db: Firestore,
-  tx: Transaction,
-  gameId: string,
-  g: GameDoc,
-): void {
-  for (const me of g.players) {
-    const opponent = g.players.find((p) => p !== me)!;
-    tx.set(db.doc(`users/${me}/history/${gameId}`), {
-      opponent,
-      opponentPseudo: g.pseudos[opponent],
-      won: g.winner === me,
-      myScore: g.scores[me],
-      opponentScore: g.scores[opponent],
-      myDidactic: g.didactic[me],
-      opponentDidactic: g.didactic[opponent],
-      abandoned: g.status === 'abandoned',
-      timeout: g.lastEvent?.type === 'timeout',
-      finishedAt: FieldValue.serverTimestamp(),
-    });
-  }
-}
-
 export type MaintenanceReport = {
   reminded: number;
   forfeited: number;
+  groupTimeouts: number;
+  tablesDeleted: number;
   invitesDeleted: number;
   gamesDeleted: number;
   tokensDeleted: number;
@@ -81,12 +55,32 @@ export async function runMaintenance(
   const report: MaintenanceReport = {
     reminded: 0,
     forfeited: 0,
+    groupTimeouts: 0,
+    tablesDeleted: 0,
     invitesDeleted: 0,
     gamesDeleted: 0,
     tokensDeleted: 0,
   };
 
-  // ── Délai de jeu ──────────────────────────────────────────────────────────
+  // ── Délai de jeu : groupes (3 min) ────────────────────────────────────────
+  const slowGroups = await db
+    .collection('games')
+    .where('kind', '==', 'group')
+    .where('status', '==', 'active')
+    .where('turnStartedAt', '<=', at(GROUP_TURN_LIMIT_SEC * 1000))
+    .get();
+
+  for (const doc of slowGroups.docs) {
+    await db.runTransaction(async (tx) => {
+      const g = (await tx.get(doc.ref)).data() as GameDoc | undefined;
+      if (!g || g.kind !== 'group' || g.status !== 'active' || !g.turnStartedAt) return;
+      if (!isTurnExpired(g, g.turnStartedAt.toMillis(), now.getTime())) return;
+      commitGame(db, tx, doc.ref, g, { ...g, ...applyTimeout(g) });
+      report.groupTimeouts++;
+    });
+  }
+
+  // ── Délai de jeu : duels ──────────────────────────────────────────────────
   const late = await db
     .collection('games')
     .where('status', '==', 'active')
@@ -98,31 +92,16 @@ export async function runMaintenance(
     await db.runTransaction(async (tx) => {
       const snap = await tx.get(doc.ref);
       const g = snap.data() as GameDoc | undefined;
-      if (!g || g.status !== 'active' || !g.turnStartedAt) return;
+      if (!g || g.kind === 'group' || g.status !== 'active' || !g.turnStartedAt) return;
       const waited = now.getTime() - g.turnStartedAt.toMillis();
       const late = g.current;
       const opponent = g.players.find((p) => p !== late)!;
 
       if (waited >= TURN_LIMIT) {
-        const next: GameDoc = { ...g, ...forfeit(g, late, 'timeout') };
-        tx.set(doc.ref, { ...next, updatedAt: FieldValue.serverTimestamp() });
-        writeHistory(db, tx, doc.id, next);
+        const next: GameDoc = { ...g, ...applyTimeout(g) };
+        commitGame(db, tx, doc.ref, g, next);
         report.forfeited++;
-        const data = { screen: 'game', gameId: doc.id };
-        notices.push(
-          {
-            to: opponent,
-            title: 'Victoire',
-            body: `${g.pseudos[late]} n'a pas joué depuis 24 h : vous gagnez la partie.`,
-            data,
-          },
-          {
-            to: late,
-            title: 'Partie perdue',
-            body: `Délai de 24 h dépassé contre ${g.pseudos[opponent]}.`,
-            data,
-          },
-        );
+        notices.push(...duelTimeoutNotices(next, doc.id, (u) => g.pseudos[u]));
       } else if (!g.reminderSent) {
         tx.update(doc.ref, { reminderSent: true });
         report.reminded++;
@@ -151,6 +130,13 @@ export async function runMaintenance(
     .where('updatedAt', '<=', at(GAME_RETENTION))
     .get();
   report.gamesDeleted = await deleteAll(db, oldGames.docs.map((d) => d.ref));
+
+  const tables = await db
+    .collection('tables')
+    .where('expiresAt', '<=', Timestamp.fromDate(now))
+    .get();
+  for (const t of tables.docs) await db.recursiveDelete(t.ref); // salon et présence
+  report.tablesDeleted = tables.size;
 
   const tokens = await db
     .collectionGroup('fcmTokens')

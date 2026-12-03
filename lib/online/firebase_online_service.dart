@@ -49,15 +49,33 @@ class FirebaseOnlineService implements OnlineService {
           for (final d in s.docs)
             HistoryEntry(
               gameId: d.id,
-              opponentPseudo: d['opponentPseudo'] as String? ?? 'Joueur',
-              won: d['won'] as bool,
-              myScore: (d['myScore'] as num).toInt(),
-              opponentScore: (d['opponentScore'] as num).toInt(),
+              opponentPseudo: d.data()['opponentPseudo'] as String? ?? 'Joueur',
+              won:
+                  d.data()['won'] as bool? ??
+                  ((d.data()['rank'] as num?)?.toInt() == 1),
+              myScore:
+                  (d.data()['myScore'] as num?)?.toInt() ??
+                  ((d.data()['scores'] as Map?)?[_me] as num?)?.toInt() ??
+                  0,
+              opponentScore: (d.data()['opponentScore'] as num?)?.toInt() ?? 0,
               myDidactic: d['myDidactic'] as bool? ?? true,
               opponentDidactic: d['opponentDidactic'] as bool? ?? true,
               abandoned: d['abandoned'] as bool? ?? false,
               timeout: d.data()['timeout'] as bool? ?? false,
               finishedAt: (d.data()['finishedAt'] as Timestamp?)?.toDate(),
+              isGroup: d.data()['kind'] == 'group',
+              rank: (d.data()['rank'] as num?)?.toInt(),
+              scores: {
+                for (final e in (d.data()['scores'] as Map? ?? {}).entries)
+                  e.key as String: (e.value as num).toInt(),
+              },
+              pseudos: {
+                for (final e in (d.data()['pseudos'] as Map? ?? {}).entries)
+                  e.key as String: (e.value as String?) ?? 'Joueur',
+              },
+              removed: List<String>.from(
+                d.data()['removed'] as List? ?? const [],
+              ),
             ),
         ],
       );
@@ -97,4 +115,163 @@ class FirebaseOnlineService implements OnlineService {
 
   @override
   Future<void> abandon(String gameId) => _play(gameId, {'type': 'abandon'});
+
+  // ── Sélection en direct, réveil, présence ────────────────────────────────
+
+  DocumentReference<Map<String, dynamic>> _live(String gameId) =>
+      _db.doc('games/$gameId/live/state');
+
+  @override
+  Future<void> select(String gameId, Set<int> selection) async {
+    try {
+      await _live(gameId).set({
+        'by': _me,
+        'selection': selection.toList()..sort(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+    } on FirebaseException {
+      // La sélection en direct est un confort : une erreur est sans gravité.
+    }
+  }
+
+  @override
+  Stream<LiveSelection?> liveSelection(String gameId) =>
+      _live(gameId).snapshots().map((s) {
+        final d = s.data();
+        if (d == null) return null;
+        return LiveSelection(
+          by: d['by'] as String,
+          selection: {
+            for (final i in (d['selection'] as List? ?? const []))
+              (i as num).toInt(),
+          },
+        );
+      });
+
+  @override
+  Future<void> warmup(String gameId) async {
+    try {
+      await _functions.httpsCallable('playMove').call<Object?>({
+        'gameId': gameId,
+        'warmup': true,
+      });
+    } on Object {
+      // Simple réveil : on ignore tout échec.
+    }
+  }
+
+  CollectionReference<Map<String, dynamic>> _presence(bool table, String id) =>
+      _db.collection('${table ? 'tables' : 'games'}/$id/presence');
+
+  @override
+  Future<void> heartbeat({required bool table, required String id}) async {
+    try {
+      await _presence(
+        table,
+        id,
+      ).doc(_me).set({'lastSeen': FieldValue.serverTimestamp()});
+    } on FirebaseException {
+      // Présence : sans gravité.
+    }
+  }
+
+  @override
+  Stream<Map<String, DateTime>> presence({
+    required bool table,
+    required String id,
+  }) => _presence(table, id).snapshots().map((s) {
+    final seen = <String, DateTime>{};
+    for (final d in s.docs) {
+      final t = (d.data()['lastSeen'] as Timestamp?)?.toDate();
+      if (t != null) seen[d.id] = t;
+    }
+    return seen;
+  });
+
+  // ── Parties en groupe ────────────────────────────────────────────────────
+
+  Future<T> _call<T>(String name, Map<String, Object?> data) async {
+    try {
+      final r = await _functions.httpsCallable(name).call<Object?>(data);
+      return r.data as T;
+    } on FirebaseFunctionsException catch (e) {
+      final details = e.details;
+      final code = details is Map && details['code'] is String
+          ? details['code'] as String
+          : e.code;
+      throw OnlineMoveException(code);
+    } on FirebaseException {
+      throw const OnlineMoveException('network');
+    }
+  }
+
+  @override
+  Stream<List<OnlineTable>> myTables() => _db
+      .collection('tables')
+      .where('members', arrayContains: _me)
+      .snapshots()
+      .map(
+        (s) =>
+            [for (final d in s.docs) OnlineTable.fromMap(d.id, d.data())]
+                .where((t) => t.status == TableStatus.lobby && !t.isExpired)
+                .toList(),
+      );
+
+  @override
+  Stream<OnlineTable?> table(String id) =>
+      _db.collection('tables').doc(id).snapshots().map((s) {
+        final data = s.data();
+        return data == null ? null : OnlineTable.fromMap(s.id, data);
+      });
+
+  @override
+  Future<String> createTable({
+    required List<String> invitees,
+    required bool didactic,
+  }) async {
+    final r = await _call<Map<Object?, Object?>>('createTable', {
+      'invitees': invitees,
+      'didactic': didactic,
+    });
+    return r['tableId'] as String;
+  }
+
+  @override
+  Future<void> respondTable(
+    String tableId, {
+    required bool accept,
+    bool? didactic,
+  }) => _call<Object?>('respondTable', {
+    'tableId': tableId,
+    'accept': accept,
+    'didactic': ?didactic,
+  });
+
+  @override
+  Future<String> startTable(String tableId) async {
+    final r = await _call<Map<Object?, Object?>>('startTable', {
+      'tableId': tableId,
+    });
+    return r['gameId'] as String;
+  }
+
+  @override
+  Future<void> cancelTable(String tableId) =>
+      _call<Object?>('cancelTable', {'tableId': tableId});
+
+  @override
+  Future<void> removeFromTable(String tableId, String uid) =>
+      _call<Object?>('removePlayer', {'tableId': tableId, 'uid': uid});
+
+  @override
+  Future<void> removeFromGame(String gameId, String uid) =>
+      _call<Object?>('removePlayer', {'gameId': gameId, 'uid': uid});
+
+  @override
+  Future<void> keepPlayer(String gameId, String uid) =>
+      _call<Object?>('keepPlayer', {'gameId': gameId, 'uid': uid});
+
+  @override
+  Future<void> claimTimeout(String gameId) =>
+      _call<Object?>('claimTimeout', {'gameId': gameId});
 }

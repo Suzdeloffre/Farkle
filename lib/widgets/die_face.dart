@@ -18,6 +18,9 @@ enum DieLook {
 
   /// Mis de côté lors d'un lancer précédent.
   locked,
+
+  /// Dé d'un lancer sans aucun point (bust) : affiché en rouge.
+  bust,
 }
 
 /// Un dé dessiné (fond, bordure et points).
@@ -41,12 +44,14 @@ class DieFace extends StatelessWidget {
       DieLook.locked => (MedColors.greenLight, MedColors.green, 2.5),
       DieLook.selected => (MedColors.greenLight, MedColors.green, 2.5),
       DieLook.scoring => (MedColors.scoringBg, MedColors.goldLight, 1.5),
+      DieLook.bust => (MedColors.bustDie, MedColors.red, 3.0),
       DieLook.idle => (MedColors.dieIdle, MedColors.disabled, 1.5),
       DieLook.rolled => (MedColors.dieRolled, MedColors.disabled, 1.5),
     };
     final label = switch (look) {
       DieLook.locked => 'Dé $value, mis de côté',
       DieLook.selected => 'Dé $value, sélectionné',
+      DieLook.bust => 'Dé $value, bust',
       _ => 'Dé $value',
     };
     return Semantics(
@@ -68,7 +73,12 @@ class DieFace extends StatelessWidget {
               dimension: size,
               child: Padding(
                 padding: EdgeInsets.all(size * 0.14),
-                child: CustomPaint(painter: _PipsPainter(value)),
+                child: CustomPaint(
+                  painter: _PipsPainter(
+                    value,
+                    look == DieLook.bust ? MedColors.bustFace : MedColors.card,
+                  ),
+                ),
               ),
             ),
           ),
@@ -79,8 +89,9 @@ class DieFace extends StatelessWidget {
 }
 
 class _PipsPainter extends CustomPainter {
-  _PipsPainter(this.value);
+  _PipsPainter(this.value, this.face);
   final int value;
+  final Color face;
 
   // Positions des points sur une grille 3 × 3 (colonne, ligne).
   static const _layout = {
@@ -94,13 +105,13 @@ class _PipsPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final face = RRect.fromRectAndRadius(
+    final shape = RRect.fromRectAndRadius(
       Offset.zero & size,
       Radius.circular(size.width * 0.18),
     );
-    canvas.drawRRect(face, Paint()..color = MedColors.card);
+    canvas.drawRRect(shape, Paint()..color = face);
     canvas.drawRRect(
-      face,
+      shape,
       Paint()
         ..color = MedColors.mid
         ..style = PaintingStyle.stroke
@@ -118,5 +129,6 @@ class _PipsPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_PipsPainter old) => old.value != value;
+  bool shouldRepaint(_PipsPainter old) =>
+      old.value != value || old.face != face;
 }

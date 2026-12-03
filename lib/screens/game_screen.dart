@@ -1,10 +1,11 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:farkle_rules/farkle_rules.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/app_theme.dart';
-import '../widgets/die_face.dart';
+import '../widgets/dice_board.dart';
 import 'final_results_screen.dart';
 import 'rules_screen.dart';
 import 'score_table_screen.dart';
@@ -15,9 +16,26 @@ import 'score_table_screen.dart';
 /// refusée quel que soit le mode. Le mode didactique ajoute seulement la mise
 /// en évidence des dés qui marquent et le calcul des combinaisons.
 class GameScreen extends StatefulWidget {
-  const GameScreen({super.key, required this.match, this.rollDie});
+  const GameScreen({
+    super.key,
+    required this.match,
+    this.rollDie,
+    this.bot,
+    this.bustDelay = const Duration(milliseconds: 2500),
+    this.botStepDelay = const Duration(milliseconds: 900),
+  });
 
   final Match match;
+
+  /// Cerveau des joueurs `isBot` ; par défaut, Henris.
+  final HenrisBot? bot;
+
+  /// Délai entre l'affichage des dés rouges et le message « Bust ! » (le
+  /// tour passe 60 % de ce délai plus tard).
+  final Duration bustDelay;
+
+  /// Pause entre deux gestes du bot (lancer, sélection, validation).
+  final Duration botStepDelay;
 
   /// Source des dés ; par défaut, un tirage aléatoire.
   final DieRoller? rollDie;
@@ -33,6 +51,25 @@ class _GameScreenState extends State<GameScreen> {
   TurnState _turn = TurnState.start();
   Set<int> _selected = {};
   bool _hotDiceBanner = false;
+  late final HenrisBot _bot = widget.bot ?? HenrisBot();
+  final Random _quipRandom = Random();
+
+  /// Vrai quand le message « Bust ! » est affiché (après les dés rouges).
+  bool _bustMessage = false;
+  bool _botRunning = false;
+  String? _quip;
+
+  bool get _isBust => _turn.phase == TurnPhase.busted;
+  bool get _botTurn => _match.current.isBot;
+
+  /// Rien ne se joue à la main pendant le tour du bot ni le bust.
+  bool get _inputLocked => _isBust || _botTurn;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _maybeStartBot());
+  }
 
   bool get _didactic => _match.current.didactic;
   bool get _rolled => _turn.phase != TurnPhase.awaitingRoll;
@@ -56,7 +93,7 @@ class _GameScreenState extends State<GameScreen> {
     });
     switch (next.phase) {
       case TurnPhase.busted:
-        _showBust();
+        _runBust();
       case TurnPhase.banked:
         _finishTurn();
       case TurnPhase.awaitingRoll || TurnPhase.choosing:
@@ -93,41 +130,80 @@ class _GameScreenState extends State<GameScreen> {
   );
   void _bank() => _apply(() => _turn.bank(_selected));
 
-  void _toggle(int i) => setState(() {
+  void _toggle(int i) {
+    if (_inputLocked) return;
+    _toggleSelection(i);
+  }
+
+  void _toggleSelection(int i) => setState(() {
     _selected = _selected.contains(i)
         ? ({..._selected}..remove(i))
         : {..._selected, i};
   });
 
-  Future<void> _showBust() async {
-    await showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (context) => AlertDialog(
-        backgroundColor: MedColors.card,
-        title: const Text(
-          'Bust !',
-          style: TextStyle(fontWeight: FontWeight.bold, color: MedColors.red),
-        ),
-        content: const Text(
-          'Aucun dé ne marque. Vous perdez les points accumulés ce tour.',
-          style: TextStyle(color: MedColors.dark),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text(
-              'Compris',
-              style: TextStyle(
-                color: MedColors.mid,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-    if (mounted) _finishTurn();
+  /// Bust en deux temps : dés rouges, puis message « Bust ! », puis le tour passe.
+  Future<void> _runBust() async {
+    await Future<void>.delayed(widget.bustDelay);
+    if (!mounted) return;
+    setState(() => _bustMessage = true);
+    await Future<void>.delayed(widget.bustDelay * 0.6);
+    if (!mounted) return;
+    _finishTurn();
+  }
+
+  // ── Bot ────────────────────────────────────────────────────────────────────
+
+  Future<void> _botPause() => Future<void>.delayed(widget.botStepDelay);
+
+  /// Lance le tour du bot si c'est à lui de jouer (sans effet sinon).
+  void _maybeStartBot() {
+    if (mounted && _botTurn && !_match.isOver && !_botRunning) _playBot();
+  }
+
+  /// Joue un tour complet : lancer, sélection visible, puis validation.
+  Future<void> _playBot() async {
+    _botRunning = true;
+    try {
+      while (mounted && _botTurn && !_isBust) {
+        await _botPause();
+        if (!mounted) return;
+        final before = _turn;
+        if (_turn.phase == TurnPhase.awaitingRoll) {
+          _roll();
+        } else if (_turn.phase == TurnPhase.choosing) {
+          final action = _bot.decide(_turn, myTotal: _match.current.total);
+          switch (action) {
+            case BotRerollAll():
+              _rerollAll();
+            case BotKeepAndReroll(:final selection, :final folly):
+              setState(() {
+                _selected = {...selection};
+                _quip = folly
+                    ? henrisQuips[_quipRandom.nextInt(henrisQuips.length)]
+                    : null;
+              });
+              await _botPause();
+              if (!mounted) return;
+              _keepAndReroll();
+            case BotBank(:final selection):
+              setState(() {
+                _selected = {...selection};
+                _quip = null;
+              });
+              await _botPause();
+              if (!mounted) return;
+              _bank();
+          }
+        } else {
+          break;
+        }
+        // Geste refusé : on s'arrête plutôt que de boucler indéfiniment.
+        if (identical(before, _turn) && !_isBust) break;
+        if (_turn.phase == TurnPhase.banked) break;
+      }
+    } finally {
+      _botRunning = false;
+    }
   }
 
   Future<void> _finishTurn() async {
@@ -148,7 +224,10 @@ class _GameScreenState extends State<GameScreen> {
       _turn = TurnState.start();
       _selected = {};
       _hotDiceBanner = false;
+      _bustMessage = false;
+      _quip = null;
     });
+    _maybeStartBot();
   }
 
   void _goToResults(Match match) {
@@ -227,18 +306,26 @@ class _GameScreenState extends State<GameScreen> {
                       ),
                       const SizedBox(height: 8),
                     ],
-                    const Center(
+                    if (_bustMessage) ...[
+                      const BustMessage(),
+                      const SizedBox(height: 8),
+                    ],
+                    if (_quip != null && _botTurn) ...[
+                      _quipBubble(_quip!),
+                      const SizedBox(height: 8),
+                    ],
+                    Center(
                       child: Text(
-                        'Vos dés',
-                        style: TextStyle(
+                        _botTurn ? 'Dés de ${_match.current.name}' : 'Vos dés',
+                        style: const TextStyle(
                           fontSize: 12,
                           color: MedColors.textMuted,
                         ),
                       ),
                     ),
                     const SizedBox(height: 6),
-                    _diceGrid(),
-                    if (_rolled && _didactic) ...[
+                    _diceBoard(),
+                    if (_rolled && _didactic && !_isBust) ...[
                       const SizedBox(height: 4),
                       _legend(),
                       const SizedBox(height: 8),
@@ -302,7 +389,16 @@ class _GameScreenState extends State<GameScreen> {
                   ),
                 ),
                 const SizedBox(width: 8),
-                ModeBadge(didactic: player.didactic),
+                if (player.isBot)
+                  const Text(
+                    'Bot',
+                    style: TextStyle(
+                      fontSize: 10,
+                      color: MedColors.parchmentText,
+                    ),
+                  )
+                else
+                  ModeBadge(didactic: player.didactic),
               ],
             ),
             Row(
@@ -340,11 +436,14 @@ class _GameScreenState extends State<GameScreen> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(
-                  'Total : ${player.total} / $targetScore',
-                  style: const TextStyle(
-                    fontSize: 13,
-                    color: MedColors.parchmentText,
+                Flexible(
+                  child: Text(
+                    'Total : ${player.total} / $targetScore',
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      color: MedColors.parchmentText,
+                    ),
                   ),
                 ),
                 if (_turn.turnScore > 0)
@@ -380,9 +479,9 @@ class _GameScreenState extends State<GameScreen> {
     ),
   );
 
-  Widget _diceGrid() {
+  Widget _diceBoard() {
     final active = _turn.activeIndices;
-    final scoring = _rolled && _didactic
+    final scoring = _rolled && _didactic && !_botTurn
         ? {
             for (final i in scoringDiceIndices([
               for (final a in active) _turn.dice[a],
@@ -390,42 +489,36 @@ class _GameScreenState extends State<GameScreen> {
               active[i],
           }
         : const <int>{};
-    final canPick = _turn.phase == TurnPhase.choosing && !_turn.canRerollAll;
-
-    Widget die(int i) {
-      final locked = _turn.locked.contains(i);
-      final selected = _selected.contains(i);
-      final look = !_rolled
-          ? DieLook.idle
-          : locked
-          ? DieLook.locked
-          : selected
-          ? DieLook.selected
-          : scoring.contains(i)
-          ? DieLook.scoring
-          : DieLook.rolled;
-      // Didactique : seuls les dés qui marquent sont sélectionnables.
-      // Strict : tous les dés en jeu le sont, les règles refusent l'interdit.
-      final tappable =
-          canPick && !locked && (selected || !_didactic || scoring.contains(i));
-      return DieFace(
-        key: ValueKey('die-$i'),
-        value: _turn.dice[i],
-        look: look,
-        onTap: tappable ? () => _toggle(i) : null,
-      );
-    }
-
-    return Column(
-      children: [
-        for (var row = 0; row < 2; row++)
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [for (var col = 0; col < 3; col++) die(row * 3 + col)],
-          ),
-      ],
+    return DiceBoard(
+      dice: _turn.dice,
+      locked: _turn.locked,
+      selected: _selected,
+      scoring: scoring,
+      rolled: _rolled,
+      canPick: _turn.phase == TurnPhase.choosing && !_turn.canRerollAll,
+      didactic: _didactic,
+      onToggle: _inputLocked ? null : _toggle,
+      bust: _isBust,
     );
   }
+
+  /// Phrase de bouffon de Henris lors d'une folie.
+  Widget _quipBubble(String text) => Card(
+    color: MedColors.goldLight,
+    child: Padding(
+      padding: const EdgeInsets.all(10),
+      child: Text(
+        '« $text »',
+        textAlign: TextAlign.center,
+        style: const TextStyle(
+          fontSize: 13,
+          fontStyle: FontStyle.italic,
+          fontWeight: FontWeight.w600,
+          color: MedColors.dark,
+        ),
+      ),
+    ),
+  );
 
   Widget _legend() {
     Widget item(Color bg, Color border, String label) => Row(
@@ -550,7 +643,7 @@ class _GameScreenState extends State<GameScreen> {
       return [
         FilledButton(
           style: filledStyle(MedColors.mid),
-          onPressed: _roll,
+          onPressed: _inputLocked ? null : _roll,
           child: const Text('Lancer les dés'),
         ),
       ];
@@ -559,7 +652,7 @@ class _GameScreenState extends State<GameScreen> {
       return [
         FilledButton(
           style: filledStyle(MedColors.mid),
-          onPressed: _rerollAll,
+          onPressed: _inputLocked ? null : _rerollAll,
           child: const Text('Relancer les 6 dés'),
         ),
       ];
@@ -579,7 +672,7 @@ class _GameScreenState extends State<GameScreen> {
           _allDiceSetAside ? MedColors.green : MedColors.mid,
           height: 48,
         ),
-        onPressed: _selected.isEmpty ? null : _keepAndReroll,
+        onPressed: _inputLocked || _selected.isEmpty ? null : _keepAndReroll,
         child: Text(
           _allDiceSetAside ? 'Relancer les 6 dés' : 'Garder et relancer',
         ),
@@ -587,7 +680,7 @@ class _GameScreenState extends State<GameScreen> {
       const SizedBox(height: 8),
       FilledButton(
         style: filledStyle(MedColors.green),
-        onPressed: canBank ? _bank : null,
+        onPressed: !_inputLocked && canBank ? _bank : null,
         child: Text(
           _didactic && bankable > 0 ? 'Banquer  (+$bankable pts)' : 'Banquer',
         ),
@@ -621,4 +714,37 @@ class ModeBadge extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Message rouge affiché après les dés rouges d'un bust.
+class BustMessage extends StatelessWidget {
+  const BustMessage({super.key, this.detail});
+
+  /// Précision sous le titre ; par défaut, la règle pour le joueur local.
+  final String? detail;
+
+  @override
+  Widget build(BuildContext context) => Card(
+    color: MedColors.red,
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+      child: Column(
+        children: [
+          const Text(
+            'Bust !',
+            style: TextStyle(
+              fontSize: 28,
+              fontWeight: FontWeight.bold,
+              color: Colors.white,
+            ),
+          ),
+          Text(
+            detail ?? 'Aucun dé ne marque : points du tour perdus.',
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 13, color: Colors.white),
+          ),
+        ],
+      ),
+    ),
+  );
 }

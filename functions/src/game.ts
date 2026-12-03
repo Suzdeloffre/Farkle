@@ -1,4 +1,4 @@
-// Déroulement d'une partie en ligne à deux joueurs, sans Firestore :
+// Déroulement d'une partie en ligne (duel ou groupe de 2 à 6), sans Firestore :
 // fonctions pures, testées dans game.test.ts. Portage de turn.dart et
 // match.dart, avec les mêmes règles maison (relance gratuite si le premier
 // lancer du tour ne marque rien, relance des 6 dés quand tout est de côté).
@@ -29,10 +29,32 @@ export type GameEvent =
   | { type: 'hotDice'; by: string }
   | { type: 'won'; by: string; points: number }
   | { type: 'abandoned'; by: string }
-  | { type: 'timeout'; by: string };
+  | { type: 'timeout'; by: string }
+  /** Groupe : tour passé à 0 après le délai. */
+  | { type: 'turnTimeout'; by: string }
+  /** Groupe : joueur retiré par l'hôte. */
+  | { type: 'removed'; by: string }
+  /** Groupe : `by` a atteint 4 000, dernier tour de table. */
+  | { type: 'finalRound'; by: string; points: number };
+
+export type GameKind = 'duel' | 'group';
+
+/** Délai d'un tour : 24 h en duel, 3 min en groupe. */
+export const DUEL_TURN_LIMIT_SEC = 86_400;
+export const GROUP_TURN_LIMIT_SEC = 180;
 
 export type GameState = {
-  players: [string, string];
+  /** Absent = duel (parties créées avant les groupes). */
+  kind?: GameKind;
+  /** Ordre de jeu (2 à 6 joueurs). */
+  players: string[];
+  /** Joueurs retirés : ils ne jouent plus, leur score reste affiché. */
+  removed?: string[];
+  turnLimitSec?: number;
+  /** Groupe : `by` a atteint 4 000 ; les joueurs restants du tour de table jouent. */
+  finalRound?: { by: string } | null;
+  /** Groupe : joueur dont le tour a expiré ; l'hôte doit répondre. */
+  askHostRemove?: string | null;
   scores: Record<string, number>;
   /** Points de chaque tour (0 pour un bust), pour le tableau des scores. */
   turns: Record<string, number[]>;
@@ -80,14 +102,34 @@ export function freshTurn(): Turn {
   };
 }
 
-export function newGame(players: [string, string], first: string): GameState {
-  if (!players.includes(first) || players[0] === players[1]) {
+export function newGame(
+  players: string[],
+  first: string,
+  kind: GameKind = 'duel',
+): GameState {
+  if (
+    !players.includes(first) ||
+    new Set(players).size !== players.length ||
+    players.length < 2 ||
+    players.length > 6 ||
+    (kind === 'duel' && players.length !== 2)
+  ) {
     throw new Error('joueurs invalides');
   }
   return {
+    // Un duel garde exactement la forme d'avant (pas de champ de groupe).
+    ...(kind === 'group'
+      ? {
+          kind,
+          removed: [],
+          turnLimitSec: GROUP_TURN_LIMIT_SEC,
+          finalRound: null,
+          askHostRemove: null,
+        }
+      : {}),
     players,
-    scores: { [players[0]]: 0, [players[1]]: 0 },
-    turns: { [players[0]]: [], [players[1]]: [] },
+    scores: Object.fromEntries(players.map((p) => [p, 0])),
+    turns: Object.fromEntries(players.map((p) => [p, [] as number[]])),
     current: first,
     first,
     round: 1,
@@ -96,6 +138,46 @@ export function newGame(players: [string, string], first: string): GameState {
     winner: null,
     lastEvent: null,
   };
+}
+
+export const isGroup = (g: GameState): boolean => g.kind === 'group';
+
+/** Joueurs encore en jeu, dans l'ordre de jeu. */
+export function activePlayers(g: GameState): string[] {
+  const out = g.removed ?? [];
+  return g.players.filter((p) => !out.includes(p));
+}
+
+/** Prochain joueur non retiré après `uid`, dans l'ordre de jeu. */
+export function nextPlayer(g: GameState, uid: string): string {
+  const out = g.removed ?? [];
+  const n = g.players.length;
+  const start = g.players.indexOf(uid);
+  for (let k = 1; k <= n; k++) {
+    const p = g.players[(start + k) % n];
+    if (!out.includes(p)) return p;
+  }
+  return uid;
+}
+
+/** Premier joueur non retiré en partant de celui qui a commencé : le tour de table avance à son retour. */
+function roundStarter(g: GameState): string {
+  const out = g.removed ?? [];
+  return out.includes(g.first) ? nextPlayer(g, g.first) : g.first;
+}
+
+/** Délai d'un tour en millisecondes (24 h pour les parties sans `turnLimitSec`). */
+export function turnLimitMs(g: GameState): number {
+  return (g.turnLimitSec ?? DUEL_TURN_LIMIT_SEC) * 1000;
+}
+
+/** Vrai si le tour a dépassé son délai (fonction pure : l'heure est fournie). */
+export function isTurnExpired(
+  g: GameState,
+  turnStartedAtMs: number,
+  nowMs: number,
+): boolean {
+  return nowMs - turnStartedAtMs >= turnLimitMs(g);
 }
 
 /** Règle maison : premier lancer du tour sans aucun dé qui marque. */
@@ -130,33 +212,83 @@ function other(g: GameState, uid: string): string {
   return g.players[0] === uid ? g.players[1] : g.players[0];
 }
 
+/** Classement final : gagnant, puis les autres joueurs par score, puis les retirés. */
+export function ranking(g: GameState): string[] {
+  const out = g.removed ?? [];
+  const byScore = (a: string, b: string) =>
+    g.scores[b] - g.scores[a] || g.players.indexOf(a) - g.players.indexOf(b);
+  const staying = g.players.filter((p) => !out.includes(p)).sort(byScore);
+  if (g.winner) staying.sort((a, b) => (a === g.winner ? -1 : b === g.winner ? 1 : 0));
+  return [...staying, ...g.players.filter((p) => out.includes(p)).sort(byScore)];
+}
+
+/**
+ * Fin du dernier tour d'un groupe : meilleur score parmi les joueurs restants.
+ * Égalité : celui qui a déclenché le dernier tour gagne s'il est à égalité,
+ * sinon le premier dans l'ordre de jeu.
+ */
+function groupWinner(g: GameState): string {
+  const left = activePlayers(g);
+  const best = Math.max(...left.map((p) => g.scores[p]));
+  const tied = left.filter((p) => g.scores[p] === best);
+  const by = g.finalRound?.by;
+  return by && tied.includes(by) ? by : tied[0];
+}
+
+/** Passe la main au joueur suivant, ou termine un groupe en fin de dernier tour. */
+function passTurn(
+  g: GameState,
+  event: GameEvent,
+  nextOverride?: string,
+): GameState {
+  const next = nextOverride ?? nextPlayer(g, g.current);
+  const newRound = next === roundStarter(g);
+  if (isGroup(g) && g.finalRound && newRound) {
+    const winner = groupWinner(g);
+    return {
+      ...g,
+      status: 'finished',
+      winner,
+      askHostRemove: null,
+      lastEvent: { type: 'won', by: winner, points: g.scores[winner] },
+    };
+  }
+  return {
+    ...g,
+    current: next,
+    // Le tour de table avance quand on revient au premier joueur non retiré.
+    round: newRound ? g.round + 1 : g.round,
+    turn: freshTurn(),
+    lastEvent: event,
+  };
+}
+
 /** Fin du tour du joueur courant : points enregistrés, victoire ou suite. */
 function endTurn(g: GameState, points: number, event: GameEvent): GameState {
   const me = g.current;
   const total = g.scores[me] + points;
   const scores = { ...g.scores, [me]: total };
   const turns = { ...g.turns, [me]: [...g.turns[me], points] };
-  if (total >= TARGET_SCORE) {
-    return {
-      ...g,
-      scores,
-      turns,
-      status: 'finished',
-      winner: me,
-      lastEvent: { type: 'won', by: me, points },
-    };
+  const scored = { ...g, scores, turns };
+  if (!isGroup(g)) {
+    if (total >= TARGET_SCORE) {
+      return {
+        ...scored,
+        status: 'finished',
+        winner: me,
+        lastEvent: { type: 'won', by: me, points },
+      };
+    }
+    return passTurn(scored, event);
   }
-  const next = other(g, me);
-  return {
-    ...g,
-    scores,
-    turns,
-    current: next,
-    // Le tour de table avance quand on revient au joueur qui a commencé.
-    round: next === g.first ? g.round + 1 : g.round,
-    turn: freshTurn(),
-    lastEvent: event,
-  };
+  // Groupe : le premier à 4 000 déclenche un dernier tour pour les autres.
+  if (total >= TARGET_SCORE && !g.finalRound) {
+    return passTurn(
+      { ...scored, finalRound: { by: me } },
+      { type: 'finalRound', by: me, points },
+    );
+  }
+  return passTurn(scored, event);
 }
 
 /** Applique le coup d'un joueur. Lève MoveError si le coup est interdit. */
@@ -169,7 +301,10 @@ export function applyMove(
   if (!g.players.includes(uid)) throw new MoveError('not-a-player');
   if (g.status !== 'active') throw new MoveError('game-over');
 
-  if (move.type === 'abandon') return forfeit(g, uid, 'abandoned');
+  if (isGroup(g) && (g.removed ?? []).includes(uid)) throw new MoveError('not-a-player');
+  if (move.type === 'abandon') {
+    return isGroup(g) ? leaveGroup(g, uid, 'abandoned') : forfeit(g, uid, 'abandoned');
+  }
 
   if (g.current !== uid) throw new MoveError('not-your-turn');
   const t = g.turn;
@@ -261,4 +396,60 @@ export function forfeit(
     winner: other(g, loser),
     lastEvent: { type: reason, by: loser },
   };
+}
+
+/**
+ * Groupe : un joueur sort de la partie (abandon ou retrait par l'hôte).
+ * La partie continue ; s'il n'en reste qu'un, il gagne.
+ */
+export function leaveGroup(
+  g: GameState,
+  uid: string,
+  reason: 'abandoned' | 'removed',
+): GameState {
+  if (!g.players.includes(uid) || (g.removed ?? []).includes(uid)) {
+    throw new MoveError('not-a-player');
+  }
+  if (g.status !== 'active') throw new MoveError('game-over');
+  const event: GameEvent = { type: reason, by: uid };
+  const left: GameState = {
+    ...g,
+    removed: [...(g.removed ?? []), uid],
+    askHostRemove: g.askHostRemove === uid ? null : g.askHostRemove ?? null,
+  };
+  const staying = activePlayers(left);
+  if (staying.length <= 1) {
+    return { ...left, status: 'abandoned', winner: staying[0] ?? null, askHostRemove: null, lastEvent: event };
+  }
+  if (g.current !== uid) return { ...left, lastEvent: event };
+  // C'était son tour : on passe au suivant (fin du dernier tour comprise).
+  const nextOf = nextPlayer(left, uid);
+  return passTurn({ ...left, current: uid }, event, nextOf);
+}
+
+/**
+ * Délai du tour dépassé (le serveur a vérifié l'heure, voir isTurnExpired).
+ * Groupe : le tour vaut 0, au suivant, et l'hôte doit dire s'il retire le
+ * joueur. Duel : forfait.
+ */
+export function applyTimeout(g: GameState): GameState {
+  if (g.status !== 'active') throw new MoveError('game-over');
+  const late = g.current;
+  if (!isGroup(g)) return forfeit(g, late, 'timeout');
+  const turns = { ...g.turns, [late]: [...g.turns[late], 0] };
+  const next = passTurn({ ...g, turns }, { type: 'turnTimeout', by: late });
+  return next.status === 'active' ? { ...next, askHostRemove: late } : next;
+}
+
+/** Champs de `after` qui diffèrent de `before` : pour un `update` partiel. */
+export function changedFields(
+  before: Record<string, unknown>,
+  after: Record<string, unknown>,
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(after)) {
+    if (v === undefined) continue;
+    if (JSON.stringify(v) !== JSON.stringify(before[k])) out[k] = v;
+  }
+  return out;
 }

@@ -9,6 +9,7 @@ class PlayerScore {
     this.didactic = true,
     this.total = 0,
     this.history = const [],
+    this.isBot = false,
   });
 
   final String name;
@@ -22,6 +23,9 @@ class PlayerScore {
   /// Points marqués à chaque tour (0 pour un bust).
   final List<int> history;
 
+  /// Vrai pour un joueur joué par l'appli (Henris le fou du roi).
+  final bool isBot;
+
   bool get bustedLastTurn => history.isNotEmpty && history.last == 0;
 
   PlayerScore _addTurn(int points) => PlayerScore(
@@ -29,6 +33,7 @@ class PlayerScore {
         didactic: didactic,
         total: total + points,
         history: List.unmodifiable([...history, points]),
+        isBot: isBot,
       );
 }
 

@@ -215,8 +215,6 @@ class _SocialButtonsState extends State<_SocialButtons> {
       .friendships();
   late final Stream<List<Invite>> _invites = SocialScope.of(context)
       .pendingInvites();
-  late final Stream<List<OnlineGame>> _games = OnlineScope.of(context)
-      .activeGames();
 
   Widget _button(String label, int count, Widget screen) => Expanded(
     child: FilledButton(
@@ -258,7 +256,7 @@ class _SocialButtonsState extends State<_SocialButtons> {
               ),
               const SizedBox(height: 8),
               const NotificationsCard(),
-              _ActiveGames(stream: _games),
+              const _ActiveGames(),
               TextButton(
                 onPressed: () => Navigator.of(context).push(
                   MaterialPageRoute<void>(
@@ -276,16 +274,37 @@ class _SocialButtonsState extends State<_SocialButtons> {
 }
 
 /// Parties en ligne en cours, avec qui doit jouer.
-class _ActiveGames extends StatelessWidget {
-  const _ActiveGames({required this.stream});
+///
+/// L'écoute des parties n'existe que tant que l'accueil est l'écran visible :
+/// dès qu'une partie (ou un autre écran) est ouvert par-dessus, on se
+/// désabonne, et on se réabonne au retour.
+class _ActiveGames extends StatefulWidget {
+  const _ActiveGames();
 
-  final Stream<List<OnlineGame>> stream;
+  @override
+  State<_ActiveGames> createState() => _ActiveGamesState();
+}
+
+class _ActiveGamesState extends State<_ActiveGames> {
+  Stream<List<OnlineGame>>? _stream;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // `isCurrent` change quand une route est empilée ou retirée au-dessus.
+    final visible = ModalRoute.of(context)?.isCurrent ?? true;
+    if (!visible) {
+      _stream = null;
+    } else {
+      _stream ??= OnlineScope.of(context).activeGames();
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final me = AccountScope.of(context).currentUser?.uid;
     return StreamBuilder<List<OnlineGame>>(
-      stream: stream,
+      stream: _stream,
       builder: (context, snap) {
         final games = snap.data ?? const <OnlineGame>[];
         if (me == null || games.isEmpty) return const SizedBox.shrink();
@@ -307,9 +326,13 @@ class _ActiveGames extends StatelessWidget {
                 color: g.current == me ? MedColors.leaderBg : MedColors.bg,
                 child: ListTile(
                   dense: true,
-                  title: Text('Contre ${g.pseudos[g.opponentOf(me)]}'),
+                  title: Text(
+                    g.isGroup
+                        ? 'Partie à ${g.players.length} joueurs'
+                        : 'Contre ${g.pseudos[g.opponentOf(me)]}',
+                  ),
                   subtitle: Text(
-                    '${g.scores[me]} – ${g.scores[g.opponentOf(me)]} · '
+                    '${g.isGroup ? '${g.scores[me]} pts' : '${g.scores[me]} – ${g.scores[g.opponentOf(me)]}'} · '
                     '${g.current == me ? 'à vous de jouer' : 'tour de ${g.pseudos[g.current]}'}',
                   ),
                   trailing: const Icon(Icons.chevron_right),

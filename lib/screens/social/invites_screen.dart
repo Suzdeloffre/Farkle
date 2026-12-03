@@ -1,10 +1,14 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../account/account_scope.dart';
+import '../../online/online_scope.dart';
+import '../../online/online_service.dart';
 import '../../social/social_scope.dart';
 import '../../social/social_service.dart';
 import '../../theme/app_theme.dart';
 import '../online/online_game_screen.dart';
+import '../online/table_screen.dart';
+import 'group_invite_screen.dart';
 import 'mode_choice.dart';
 
 /// Invitations à jouer en attente : reçues (accepter, refuser) et envoyées
@@ -20,6 +24,67 @@ class _InvitesScreenState extends State<InvitesScreen> {
   bool _busy = false;
   late final Stream<List<Invite>> _stream = SocialScope.of(context)
       .pendingInvites();
+  late final Stream<List<OnlineTable>> _tables = OnlineScope.of(context)
+      .myTables();
+
+  void _openTable(OnlineTable t) {
+    final me = AccountScope.of(context).currentUser!.uid;
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => TableScreen(tableId: t.id, me: me),
+      ),
+    );
+  }
+
+  /// Bouton « Partie à plusieurs » et salons de groupe en cours.
+  Widget _groupSection() {
+    final me = AccountScope.of(context).currentUser!.uid;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        FilledButton(
+          key: const ValueKey('group-game'),
+          style: filledStyle(MedColors.dark, fg: MedColors.gold, height: 48),
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(builder: (_) => GroupInviteScreen(me: me)),
+          ),
+          child: const Text('Partie à plusieurs'),
+        ),
+        StreamBuilder<List<OnlineTable>>(
+          stream: _tables,
+          builder: (context, snap) {
+            final tables = snap.data ?? const <OnlineTable>[];
+            if (tables.isEmpty) return const SizedBox.shrink();
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _section('Parties à plusieurs'),
+                for (final t in tables)
+                  Card(
+                    key: ValueKey('table-${t.id}'),
+                    color: MedColors.leaderBg,
+                    child: ListTile(
+                      title: Text(
+                        t.host == me
+                            ? 'Votre salon (${t.members.length} joueurs)'
+                            : '${t.pseudos[t.host] ?? 'Un ami'} vous invite à une partie à ${t.members.length}',
+                      ),
+                      subtitle: Text(
+                        t.seats[me]?.status == SeatStatus.invited
+                            ? 'En attente de votre réponse'
+                            : '${t.joinedCount} joueur(s) ont rejoint',
+                      ),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => _openTable(t),
+                    ),
+                  ),
+              ],
+            );
+          },
+        ),
+      ],
+    );
+  }
 
   Future<void> _do(Future<void> Function() action, {String? success}) async {
     final messenger = ScaffoldMessenger.of(context);
@@ -88,6 +153,7 @@ class _InvitesScreenState extends State<InvitesScreen> {
             return ListView(
               padding: const EdgeInsets.all(16),
               children: [
+                _groupSection(),
                 if (snap.hasError)
                   const Text(
                     'Impossible de charger les invitations.',

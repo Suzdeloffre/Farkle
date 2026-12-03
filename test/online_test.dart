@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:farkle/app.dart';
 import 'package:farkle/online/online_service.dart';
 import 'package:farkle/widgets/die_face.dart';
@@ -10,10 +12,38 @@ import 'fake_social_service.dart';
 
 late String me;
 
+/// Service dont les coups n'aboutissent que quand on ouvre [gate].
+class SlowOnlineService extends FakeOnlineService {
+  final gate = Completer<void>();
+
+  @override
+  Future<void> bank(String gameId, Set<int> selection) async {
+    await gate.future;
+    return super.bank(gameId, selection);
+  }
+}
+
+/// Copie de [g] avec un autre dernier événement.
+OnlineGame withEvent(OnlineGame g, GameEventInfo e) => OnlineGame(
+  id: g.id,
+  players: g.players,
+  pseudos: g.pseudos,
+  didactic: g.didactic,
+  scores: g.scores,
+  turns: g.turns,
+  current: g.current,
+  round: g.round,
+  turn: g.turn,
+  status: g.status,
+  winner: g.winner,
+  lastEvent: e,
+);
+
 Future<FakeOnlineService> openWithGame(
   WidgetTester tester,
-  OnlineGame Function(String me) build,
-) async {
+  OnlineGame Function(String me) build, {
+  FakeOnlineService? service,
+}) async {
   tester.view.physicalSize = const Size(1080, 2400);
   tester.view.devicePixelRatio = 2.5;
   addTearDown(tester.view.reset);
@@ -21,7 +51,7 @@ Future<FakeOnlineService> openWithGame(
   await accounts.signIn(email: 'moi@x.fr', password: 'motdepasse');
   me = accounts.currentUser!.uid;
   accounts.pseudos[me] = 'Moi';
-  final online = FakeOnlineService()..put(build(me));
+  final online = (service ?? FakeOnlineService())..put(build(me));
   await tester.pumpWidget(
     FarkleApp(
       accounts: accounts,
@@ -147,5 +177,86 @@ void main() {
     expect(find.text('1 victoire sur 2 parties'), findsOneWidget);
     expect(find.text('Victoire contre Bob'), findsOneWidget);
     expect(find.text('4050 – 1200'), findsOneWidget);
+  });
+
+  testWidgets('A-13 bust de l’adversaire : dés rouges, puis message', (
+    tester,
+  ) async {
+    final online = await openWithGame(
+      tester,
+      (me) => sampleGame(me: me, current: 'bob'),
+    );
+    await tester.tap(find.text('Contre Bob'));
+    await tester.pumpAndSettle();
+    expect(find.text('Bust !'), findsNothing);
+
+    // Le serveur annonce le bust de Bob ; c'est maintenant à moi.
+    online.put(
+      withEvent(
+        sampleGame(me: me, rolled: false),
+        const GameEventInfo(type: 'bust', by: 'bob', dice: [2, 3, 4, 6, 2, 3]),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    for (var i = 0; i < 6; i++) {
+      expect(lookOf(tester, i), DieLook.bust);
+    }
+    expect(find.text('Bust !'), findsNothing);
+    final bank = find.ancestor(
+      of: find.text('Lancer les dés'),
+      matching: find.byType(FilledButton),
+    );
+    expect(tester.widget<FilledButton>(bank).onPressed, isNull);
+
+    await tester.pump(const Duration(milliseconds: 2400));
+    expect(find.text('Bust !'), findsNothing);
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('Bust !'), findsOneWidget);
+    expect(find.text('Bob a fait un bust.'), findsOneWidget);
+
+    await tester.pump(const Duration(milliseconds: 1500));
+    await tester.pumpAndSettle();
+    expect(find.text('Bust !'), findsNothing);
+    expect(tester.widget<FilledButton>(bank).onPressed, isNotNull);
+  });
+
+  testWidgets('A-13 un ancien bust à l’ouverture ne rejoue pas la séquence', (
+    tester,
+  ) async {
+    await openWithGame(
+      tester,
+      (me) => withEvent(
+        sampleGame(me: me),
+        const GameEventInfo(type: 'bust', by: 'bob', dice: [2, 3, 4, 6, 2, 3]),
+      ),
+    );
+    await tester.tap(find.text('Contre Bob'));
+    await tester.pumpAndSettle();
+    expect(find.text('Bust !'), findsNothing);
+    expect(lookOf(tester, 0), DieLook.scoring);
+  });
+
+  testWidgets('A-14 les dés roulent pendant l’attente du serveur', (
+    tester,
+  ) async {
+    final service = SlowOnlineService();
+    await openWithGame(tester, (me) => sampleGame(me: me), service: service);
+    await tester.tap(find.text('Contre Bob'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('rolling-1')), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('die-0')));
+    await tester.pump();
+    await tester.tap(find.text('Banquer  (+100 pts)'));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.byKey(const ValueKey('rolling-1')), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+
+    service.gate.complete();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('rolling-1')), findsNothing);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(service.moves, ['bank 0']);
   });
 }

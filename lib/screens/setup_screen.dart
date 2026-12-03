@@ -63,6 +63,24 @@ class _SetupScreenState extends State<SetupScreen> {
     );
   }
 
+  /// Partie à deux contre Henris, le bot : le joueur choisit son mode d'aide.
+  void _startAgainstHenris() {
+    final typed = _players[0].controller.text.trim();
+    final players = [
+      PlayerScore(
+        name: typed.isEmpty || typed == 'Joueur 1' ? 'Vous' : typed,
+        didactic: _players[0].didactic,
+      ),
+      const PlayerScore(name: henrisName, isBot: true, didactic: false),
+    ];
+    Navigator.of(context).pushReplacement(
+      MaterialPageRoute<void>(
+        builder: (_) =>
+            GameScreen(match: Match.start(players), rollDie: widget.rollDie),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final count = _players.length;
@@ -101,6 +119,20 @@ class _SetupScreenState extends State<SetupScreen> {
                 style: filledStyle(MedColors.dark, fg: MedColors.gold),
                 onPressed: _start,
                 child: const Text('Commencer la partie'),
+              ),
+              const SizedBox(height: 8),
+              OutlinedButton(
+                key: const ValueKey('play-henris'),
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size.fromHeight(48),
+                  foregroundColor: MedColors.dark,
+                  side: const BorderSide(color: MedColors.mid),
+                  shape: const RoundedRectangleBorder(
+                    borderRadius: BorderRadius.all(Radius.circular(4)),
+                  ),
+                ),
+                onPressed: _startAgainstHenris,
+                child: const Text('Jouer contre Henris'),
               ),
             ],
           ),
