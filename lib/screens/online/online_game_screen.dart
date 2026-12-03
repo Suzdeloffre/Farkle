@@ -1,21 +1,33 @@
+import 'dart:async';
+
 import 'package:farkle_rules/farkle_rules.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../online/online_scope.dart';
 import '../../online/online_service.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/dice_board.dart';
 import '../../widgets/die_face.dart';
-import '../game_screen.dart' show ModeBadge;
+import '../game_screen.dart' show BustMessage, ModeBadge;
 import '../rules_screen.dart';
 
 /// Partie en ligne contre un ami. L'état vient du serveur : l'écran affiche
 /// la partie en direct et envoie les choix du joueur. En mode strict, rien
 /// n'est mis en évidence et un coup interdit est refusé sans explication.
 class OnlineGameScreen extends StatefulWidget {
-  const OnlineGameScreen({super.key, required this.gameId, required this.me});
+  const OnlineGameScreen({
+    super.key,
+    required this.gameId,
+    required this.me,
+    this.bustDelay = const Duration(milliseconds: 2500),
+  });
 
   final String gameId;
   final String me;
+
+  /// Délai entre les dés rouges et le message « Bust ! » (la séquence dure
+  /// 60 % de ce délai de plus ensuite).
+  final Duration bustDelay;
 
   @override
   State<OnlineGameScreen> createState() => _OnlineGameScreenState();
@@ -28,14 +40,63 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
   List<int>? _diceSeen;
   bool _busy = false;
 
+  /// Action en attente du serveur ('roll', 'reroll', 'keep', 'bank').
+  String? _busyTag;
+
+  // Séquence de bust : dés rouges, puis message. Elle ne bloque pas le flux.
+  GameEventInfo? _bustEvent;
+  bool _bustMessage = false;
+  bool _eventsSeen = false;
+  String? _handledEventKey;
+  final List<Timer> _timers = [];
+
+  bool get _locked => _busy || _bustEvent != null;
+
+  @override
+  void dispose() {
+    for (final t in _timers) {
+      t.cancel();
+    }
+    super.dispose();
+  }
+
+  /// Détecte un nouveau bust dans le flux et lance la séquence côté client.
+  /// Le premier état reçu n'est qu'enregistré : un vieux bust ne se rejoue pas.
+  void _watchEvents(OnlineGame g) {
+    final e = g.lastEvent;
+    final key = e == null ? null : '${g.round}|${e.type}|${e.by}|${e.dice}';
+    if (key == _handledEventKey) return;
+    _handledEventKey = key;
+    final first = !_eventsSeen;
+    _eventsSeen = true;
+    if (first || e == null || e.type != 'bust' || g.isOver) return;
+    _bustEvent = e;
+    _bustMessage = false;
+    _timers.add(
+      Timer(widget.bustDelay, () {
+        if (!mounted) return;
+        setState(() => _bustMessage = true);
+        _timers.add(
+          Timer(widget.bustDelay * 0.6, () {
+            if (mounted) setState(() => _bustEvent = null);
+          }),
+        );
+      }),
+    );
+  }
+
   Future<void> _send(
     OnlineGame g,
-    Future<void> Function(OnlineService s) action,
-  ) async {
+    Future<void> Function(OnlineService s) action, {
+    String? tag,
+  }) async {
     final service = OnlineScope.of(context);
     final messenger = ScaffoldMessenger.of(context);
     final didactic = g.didactic[widget.me] ?? true;
-    setState(() => _busy = true);
+    setState(() {
+      _busy = true;
+      _busyTag = tag;
+    });
     try {
       await action(service);
       if (mounted) setState(() => _selected = {});
@@ -57,7 +118,12 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
           SnackBar(content: Text(message), backgroundColor: MedColors.red),
         );
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _busyTag = null;
+        });
+      }
     }
   }
 
@@ -131,6 +197,7 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
                 ),
               );
             }
+            _watchEvents(g);
             // Nouveau lancer : la sélection en cours n'a plus de sens.
             if (_diceSeen == null || !_sameDice(_diceSeen!, g.turn.dice)) {
               _diceSeen = g.turn.dice;
@@ -145,7 +212,12 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
                       children: [
                         _header(g),
                         const SizedBox(height: 10),
-                        if (_eventText(g) case final text?) ...[
+                        if (_bustEvent != null) ...[
+                          if (_bustMessage) ...[
+                            BustMessage(detail: _bustDetail(g, _bustEvent!)),
+                            const SizedBox(height: 8),
+                          ],
+                        ] else if (_eventText(g) case final text?) ...[
                           _banner(text, g),
                           const SizedBox(height: 8),
                         ],
@@ -175,7 +247,7 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
                               ),
                             ),
                           const SizedBox(height: 6),
-                          _diceGrid(g),
+                          _diceBoard(g),
                           if (_myTurn(g) && _didactic(g) && g.turn.rolled) ...[
                             const SizedBox(height: 8),
                             _combinations(g),
@@ -331,6 +403,10 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
     };
   }
 
+  String _bustDetail(OnlineGame g, GameEventInfo e) => e.by == widget.me
+      ? 'Aucun dé ne marque : points du tour perdus.'
+      : '${g.pseudos[e.by] ?? 'Adversaire'} a fait un bust.';
+
   Widget _banner(String text, OnlineGame g) {
     final e = g.lastEvent!;
     return Card(
@@ -402,8 +478,13 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
     );
   }
 
-  Widget _diceGrid(OnlineGame g) {
+  Widget _diceBoard(OnlineGame g) {
     final t = g.turn;
+    final bustEvent = _bustEvent;
+    // Pendant la séquence de bust, on montre les dés du lancer perdant.
+    if (bustEvent?.dice case final dice? when dice.length == numDice) {
+      return DiceBoard(dice: dice, bust: true);
+    }
     final mine = _myTurn(g);
     final didactic = _didactic(g);
     final active = t.activeIndices;
@@ -415,43 +496,37 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
               active[i],
           }
         : const <int>{};
-    final canPick = mine && t.rolled && !t.canRerollAll && !_busy;
+    return DiceBoard(
+      dice: t.dice,
+      locked: t.locked,
+      selected: _selected,
+      scoring: scoring,
+      rolled: t.rolled,
+      canPick: mine && t.rolled && !t.canRerollAll && !_locked,
+      didactic: didactic,
+      rolling: mine && _busy,
+      bust: bustEvent != null,
+      onToggle: (i) => setState(
+        () => _selected = _selected.contains(i)
+            ? ({..._selected}..remove(i))
+            : {..._selected, i},
+      ),
+    );
+  }
 
-    Widget die(int i) {
-      final locked = t.locked.contains(i);
-      final selected = _selected.contains(i);
-      final look = !t.rolled
-          ? DieLook.idle
-          : locked
-          ? DieLook.locked
-          : selected
-          ? DieLook.selected
-          : scoring.contains(i)
-          ? DieLook.scoring
-          : DieLook.rolled;
-      final tappable =
-          canPick && !locked && (selected || !didactic || scoring.contains(i));
-      return DieFace(
-        key: ValueKey('die-$i'),
-        value: t.dice[i],
-        look: look,
-        onTap: tappable
-            ? () => setState(
-                () => _selected = selected
-                    ? ({..._selected}..remove(i))
-                    : {..._selected, i},
-              )
-            : null,
-      );
-    }
-
-    return Column(
+  /// Texte d'un bouton, avec un petit indicateur quand il attend le serveur.
+  Widget _label(String text, String tag) {
+    if (!(_busy && _busyTag == tag)) return Text(text);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
       children: [
-        for (var row = 0; row < 2; row++)
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [for (var col = 0; col < 3; col++) die(row * 3 + col)],
-          ),
+        const SizedBox(
+          width: 16,
+          height: 16,
+          child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+        ),
+        const SizedBox(width: 8),
+        Text(text),
       ],
     );
   }
@@ -533,8 +608,10 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
       return [
         FilledButton(
           style: filledStyle(MedColors.mid),
-          onPressed: _busy ? null : () => _send(g, (s) => s.roll(id)),
-          child: const Text('Lancer les dés'),
+          onPressed: _locked
+              ? null
+              : () => _send(g, (s) => s.roll(id), tag: 'roll'),
+          child: _label('Lancer les dés', 'roll'),
         ),
       ];
     }
@@ -547,8 +624,10 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
         const SizedBox(height: 8),
         FilledButton(
           style: filledStyle(MedColors.mid),
-          onPressed: _busy ? null : () => _send(g, (s) => s.rerollAll(id)),
-          child: const Text('Relancer les 6 dés'),
+          onPressed: _locked
+              ? null
+              : () => _send(g, (s) => s.rerollAll(id), tag: 'reroll'),
+          child: _label('Relancer les 6 dés', 'reroll'),
         ),
       ];
     }
@@ -563,22 +642,27 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
           allAside ? MedColors.green : MedColors.mid,
           height: 48,
         ),
-        onPressed: _busy || _selected.isEmpty
+        onPressed: _locked || _selected.isEmpty
             ? null
-            : () => _send(g, (s) => s.keepAndReroll(id, selection)),
-        child: Text(allAside ? 'Relancer les 6 dés' : 'Garder et relancer'),
+            : () =>
+                  _send(g, (s) => s.keepAndReroll(id, selection), tag: 'keep'),
+        child: _label(
+          allAside ? 'Relancer les 6 dés' : 'Garder et relancer',
+          'keep',
+        ),
       ),
       const SizedBox(height: 8),
       FilledButton(
         style: filledStyle(MedColors.green),
-        onPressed: _busy || (t.turnScore == 0 && _selected.isEmpty)
+        onPressed: _locked || (t.turnScore == 0 && _selected.isEmpty)
             ? null
-            : () => _send(g, (s) => s.bank(id, selection)),
+            : () => _send(g, (s) => s.bank(id, selection), tag: 'bank'),
         // En mode strict, pas de montant : il révélerait si la sélection est valide.
-        child: Text(
+        child: _label(
           _didactic(g) && bankable > 0
               ? 'Banquer  (+$bankable pts)'
               : 'Banquer',
+          'bank',
         ),
       ),
     ];

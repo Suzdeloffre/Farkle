@@ -21,6 +21,8 @@ abstract final class MedColors {
   static const dieRolled = Color(0xFFDDD0B8); // dé lancé
   static const winnerBg = Color(0xFFD6EAC8);
   static const bustBg = Color(0xFFEDD4D4);
+  static const bustDie = Color(0xFFD98C8C); // cadre d'un dé en bust
+  static const bustFace = Color(0xFFF2B8B8); // face d'un dé en bust
   static const leaderBg = Color(0xFFFAEFCC);
 }
 
