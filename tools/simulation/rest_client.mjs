@@ -16,10 +16,12 @@ export const API_KEY = 'AIzaSyAO9uRjkBx_5yCwAYbEgyP5pvs3gvKmR3o'; // public web 
 /** Endpoints for production or for the local emulators. */
 export function endpoints(env = 'prod') {
   if (env === 'emu') {
+    // Ports can be overridden to run two emulator suites side by side.
+    const e = process.env;
     return {
-      auth: 'http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1',
-      firestore: `http://127.0.0.1:8080/v1/projects/${PROJECT}/databases/(default)/documents`,
-      functions: `http://127.0.0.1:5001/${PROJECT}/${REGION}`,
+      auth: `http://127.0.0.1:${e.EMU_AUTH_PORT ?? 9099}/identitytoolkit.googleapis.com/v1`,
+      firestore: `http://127.0.0.1:${e.EMU_FIRESTORE_PORT ?? 8080}/v1/projects/${PROJECT}/databases/(default)/documents`,
+      functions: `http://127.0.0.1:${e.EMU_FUNCTIONS_PORT ?? 5001}/${PROJECT}/${REGION}`,
     };
   }
   return {
