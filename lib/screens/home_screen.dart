@@ -130,16 +130,32 @@ class HomeScreen extends StatelessWidget {
   );
 }
 
-class _OnlineCard extends StatelessWidget {
+class _OnlineCard extends StatefulWidget {
   const _OnlineCard({required this.user, required this.service});
 
   final AccountUser user;
   final AccountService service;
 
   @override
+  State<_OnlineCard> createState() => _OnlineCardState();
+}
+
+class _OnlineCardState extends State<_OnlineCard> {
+  // One stream per user, kept across rebuilds (no new subscription).
+  late Stream<Profile?> _profile = widget.service.profile(widget.user.uid);
+
+  @override
+  void didUpdateWidget(_OnlineCard old) {
+    super.didUpdateWidget(old);
+    if (old.user.uid != widget.user.uid || old.service != widget.service) {
+      _profile = widget.service.profile(widget.user.uid);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     return StreamBuilder<Profile?>(
-      stream: service.profile(user.uid),
+      stream: _profile,
       builder: (context, snap) {
         if (snap.connectionState == ConnectionState.waiting && !snap.hasData) {
           return const Center(child: CircularProgressIndicator());
