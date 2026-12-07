@@ -397,3 +397,79 @@ describe('salons et présence (A-31, A-32)', () => {
     await assertFails(setDoc(doc(db('alice'), 'games/g1/presence/bob'), { lastSeen: serverTimestamp() }));
   });
 });
+
+describe('chat chiffré (A-80)', () => {
+  const ctOk = 'A'.repeat(40);
+  const message = (from, extra = {}) => ({
+    from,
+    sentAt: serverTimestamp(),
+    nonce: 'bm9uY2Vub25jZW5vbmNl',
+    ct: ctOk,
+    eph: 'A'.repeat(43) + '=',
+    keys: { dev1: 'wrapped1', dev2: 'wrapped2' },
+    seenBy: [from],
+    ...extra,
+  });
+  const setGame = (status = 'active', updatedAt = Timestamp.now()) =>
+    env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), 'games', 'g1'), {
+      players: ['alice', 'bob'], status, updatedAt,
+    }));
+  const msgRef = (uid, id = 'm1') => doc(db(uid), 'games/g1/chat', id);
+  const seed = (id = 'm1') => env.withSecurityRulesDisabled((ctx) =>
+    setDoc(doc(ctx.firestore(), 'games/g1/chat', id), { ...message('alice'), sentAt: Timestamp.now() }));
+
+  test('création : un joueur, en son nom, message bien formé', async () => {
+    await setGame();
+    await assertSucceeds(setDoc(msgRef('alice'), message('alice')));
+    await assertFails(setDoc(msgRef('alice', 'm2'), message('bob')), 'usurpation');
+    await assertFails(setDoc(msgRef('carol', 'm3'), message('carol')), 'pas joueur');
+    await assertFails(setDoc(msgRef('alice', 'm4'), message('alice', { extra: 1 })));
+    await assertFails(setDoc(msgRef('alice', 'm5'), message('alice', { ct: 'A'.repeat(1701) })));
+    await assertFails(setDoc(msgRef('alice', 'm6'), message('alice', { keys: {} })));
+    await assertFails(setDoc(msgRef('alice', 'm7'), message('alice', { sentAt: Timestamp.now() })));
+    await assertFails(setDoc(msgRef('alice', 'm8'), message('alice', { seenBy: ['alice', 'bob'] })));
+    await assertFails(setDoc(msgRef('alice', 'm9'), message('alice', { keys: Object.fromEntries(Array.from({ length: 41 }, (_, i) => [`d${i}`, 'x'])) })));
+  });
+
+  test('lecture par les joueurs seulement', async () => {
+    await setGame();
+    await seed();
+    await assertSucceeds(getDoc(msgRef('bob')));
+    await assertSucceeds(getDocs(collection(db('bob'), 'games/g1/chat')));
+    await assertFails(getDoc(msgRef('carol')));
+    await assertFails(getDoc(doc(env.unauthenticatedContext().firestore(), 'games/g1/chat/m1')));
+  });
+
+  test('partie terminée : écriture permise 5 min, puis refusée', async () => {
+    await setGame('finished', Timestamp.fromMillis(Date.now() - 60 * 1000));
+    await assertSucceeds(setDoc(msgRef('alice'), message('alice')));
+    await setGame('finished', Timestamp.fromMillis(Date.now() - 6 * 60 * 1000));
+    await assertFails(setDoc(msgRef('alice', 'm2'), message('alice')));
+    await assertSucceeds(getDoc(msgRef('bob')), 'lecture encore possible avant le nettoyage');
+  });
+
+  test('mise à jour : seulement ajouter son propre uid à seenBy', async () => {
+    await setGame();
+    await seed();
+    await assertFails(updateDoc(msgRef('carol'), { seenBy: ['alice', 'carol'] }));
+    await assertFails(updateDoc(msgRef('bob'), { seenBy: ['alice', 'alice2'] }), 'uid d’un autre');
+    await assertFails(updateDoc(msgRef('bob'), { seenBy: ['bob'] }), 'retire alice');
+    await assertFails(updateDoc(msgRef('bob'), { seenBy: ['alice', 'bob'], ct: 'B'.repeat(40) }));
+    await assertFails(updateDoc(msgRef('bob'), { ct: 'B'.repeat(40) }));
+    await assertSucceeds(updateDoc(msgRef('bob'), { seenBy: ['alice', 'bob'] }));
+    await assertFails(deleteDoc(msgRef('alice')));
+  });
+
+  test('appareils : lisibles par les connectés, écrits par leur propriétaire', async () => {
+    const dev = (uid) => doc(db(uid), 'users/alice/chatDevices/dev1');
+    const pub = { pub: 'A'.repeat(43) + '=', updatedAt: serverTimestamp() };
+    await assertSucceeds(setDoc(dev('alice'), pub));
+    await assertSucceeds(getDoc(dev('bob')));
+    await assertFails(getDoc(doc(env.unauthenticatedContext().firestore(), 'users/alice/chatDevices/dev1')));
+    await assertFails(setDoc(dev('bob'), pub));
+    await assertFails(setDoc(dev('alice'), { ...pub, extra: 1 }));
+    await assertFails(setDoc(dev('alice'), { ...pub, pub: 'court' }));
+    await assertFails(setDoc(dev('alice'), { ...pub, updatedAt: Timestamp.now() }));
+    await assertSucceeds(deleteDoc(dev('alice')));
+  });
+});

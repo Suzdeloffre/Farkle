@@ -1,0 +1,21 @@
+{
+  "firestore": {
+    "rules": "links/firestore.rules"
+  },
+  "emulators": {
+    "auth": { "port": 9199 },
+    "firestore": { "port": 8180 },
+    "functions": { "port": 5101 },
+    "eventarc": { "port": 9399 },
+    "tasks": { "port": 9599 },
+    "ui": { "enabled": false },
+    "hub": { "port": 4410 },
+    "logging": { "port": 4510 }
+  },
+  "functions": [
+    {
+      "source": "links/functions",
+      "codebase": "default"
+    }
+  ]
+}

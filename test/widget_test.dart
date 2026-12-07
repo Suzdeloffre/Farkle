@@ -7,6 +7,7 @@ import 'package:farkle/widgets/die_face.dart';
 import 'package:farkle_rules/farkle_rules.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'fake_account_service.dart';
 import 'fake_online_service.dart';
@@ -158,7 +159,7 @@ void main() {
     }
     expect(find.text('Bust !'), findsNothing);
 
-    await tester.pump(const Duration(milliseconds: 2400));
+    await tester.pump(const Duration(milliseconds: 900));
     expect(find.text('Bust !'), findsNothing);
 
     // Temps 2 : message rouge, boutons bloqués, le tour n'a pas encore passé.
@@ -174,7 +175,7 @@ void main() {
     expect(bank.onPressed, isNull);
 
     // Temps 3 : le tour passe.
-    await tester.pump(const Duration(milliseconds: 1500));
+    await tester.pump(const Duration(milliseconds: 500));
     await tester.pumpAndSettle();
     expect(find.text('Tableau des scores'), findsOneWidget);
     expect(find.textContaining('BUST', findRichText: true), findsWidgets);
@@ -292,23 +293,22 @@ void main() {
           ]),
           rollDie: dice.roll,
           bot: bot,
-          botStepDelay: const Duration(milliseconds: 10),
+          botSelectionDelay: const Duration(milliseconds: 10),
         ),
       ),
     );
     const step = Duration(milliseconds: 10);
-    await tester.pump(step); // lancer
+    await tester.pump(); // lancer immédiat : dés affichés, sans attente
     expect(lookOf(tester, 0), DieLook.rolled);
     expect(
       tester.widget<DieFace>(find.byKey(const ValueKey('die-0'))).onTap,
       isNull,
     );
-    await tester.tap(find.byKey(const ValueKey('die-0')), warnIfMissed: false);
-    await tester.pump();
-    expect(lookOf(tester, 0), DieLook.rolled, reason: 'dés non touchables');
-
-    await tester.pump(step); // sélection visible + phrase de bouffon
+    await tester.pump(); // sélection visible + phrase de bouffon
     expect(lookOf(tester, 0), DieLook.selected);
+    await tester.tap(find.byKey(const ValueKey('die-1')), warnIfMissed: false);
+    await tester.pump();
+    expect(lookOf(tester, 1), DieLook.rolled, reason: 'dés non touchables');
     expect(
       find.byWidgetPredicate(
         (w) =>
@@ -318,7 +318,7 @@ void main() {
     );
     await tester.pump(step); // garde et relance
     expect(lookOf(tester, 0), DieLook.locked);
-    await tester.pump(step); // sélection de la banque
+    await tester.pump(); // sélection de la banque
     expect(lookOf(tester, 1), DieLook.selected);
     await tester.pump(step); // banque
     await tester.pumpAndSettle();
@@ -359,7 +359,7 @@ void main() {
             ]),
             rollDie: () => rng.nextInt(6) + 1,
             bot: HenrisBot(random: Random(seed)),
-            botStepDelay: const Duration(milliseconds: 10),
+            botSelectionDelay: const Duration(milliseconds: 10),
             bustDelay: const Duration(milliseconds: 20),
           ),
         ),
@@ -394,14 +394,14 @@ void main() {
           bot: ScriptedBot([
             const BotKeepAndReroll({0}),
           ]),
-          botStepDelay: const Duration(milliseconds: 10),
+          botSelectionDelay: const Duration(milliseconds: 10),
           bustDelay: const Duration(milliseconds: 100),
         ),
       ),
     );
     const step = Duration(milliseconds: 10);
-    await tester.pump(step); // lancer
-    await tester.pump(step); // sélection
+    await tester.pump(); // lancer
+    await tester.pump(); // sélection
     await tester.pump(step); // garde et relance : bust
     expect(lookOf(tester, 1), DieLook.bust);
     expect(find.text('Bust !'), findsNothing);
@@ -418,6 +418,7 @@ void main() {
     tester.view.physicalSize = const Size(1080, 2400);
     tester.view.devicePixelRatio = 2.5;
     addTearDown(tester.view.reset);
+    SharedPreferences.setMockInitialValues({});
     await tester.pumpWidget(
       FarkleApp(
         accounts: FakeAccountService(),
@@ -428,6 +429,8 @@ void main() {
     await tester.tap(find.text('Partie locale'));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('play-henris')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('henris-mode-didactic')));
     await tester.pumpAndSettle();
     expect(find.text('Vous'), findsOneWidget);
     expect(find.text('Lancer les dés'), findsOneWidget);

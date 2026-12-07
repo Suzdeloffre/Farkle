@@ -151,3 +151,23 @@ test('nettoyage : salons expirés (et leur présence)', async () => {
   assert.equal((await db.doc('tables/old/presence/alice').get()).exists, false);
   assert.equal((await db.doc('tables/new').get()).exists, true);
 });
+
+test('A-60 : chat supprimé 5 min après la fin de la partie, pas avant', async () => {
+  const minutesAgo = (m: number) => Timestamp.fromMillis(now.getTime() - m * 60 * 1000);
+  const msg = (gameId: string, id: string) =>
+    db.doc(`games/${gameId}/chat/${id}`).set({ from: 'alice', ct: 'x', seenBy: ['alice'] });
+  await game('ended-old', 0, { status: 'finished', updatedAt: minutesAgo(6) });
+  await game('ended-new', 0, { status: 'finished', updatedAt: minutesAgo(2) });
+  await game('live', 0, { status: 'active', updatedAt: minutesAgo(60) });
+  for (const g of ['ended-old', 'ended-new', 'live']) {
+    await msg(g, 'm1');
+    await msg(g, 'm2');
+  }
+  const r = await runMaintenance(db, now, async () => {});
+  assert.equal(r.chatMessagesDeleted, 2);
+  assert.equal((await db.collection('games/ended-old/chat').get()).size, 0);
+  assert.equal((await db.collection('games/ended-new/chat').get()).size, 2, 'terminée depuis moins de 5 min');
+  assert.equal((await db.collection('games/live/chat').get()).size, 2, 'partie active');
+  // Deuxième passage : déjà purgée, rien à refaire.
+  assert.equal((await runMaintenance(db, now, async () => {})).chatMessagesDeleted, 0);
+});

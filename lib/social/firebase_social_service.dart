@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
+import '../online/shared_stream.dart';
 import 'social_service.dart';
 
 /// Amis et invitations dans Firestore.
@@ -22,7 +23,14 @@ class FirebaseSocialService implements SocialService {
 
   final FirebaseAuth _auth;
   final FirebaseFirestore _db;
-  final Map<String, String> _pseudoCache = {};
+  // Pseudos are read once per session; concurrent reads share one request.
+  final Map<String, Future<String>> _pseudoCache = {};
+
+  /// One Firestore listener per piece of data, shared by every screen.
+  final _shared = SharedStreams();
+
+  /// Listeners opened so far (diagnostics and tests).
+  int get openedListeners => _shared.opened;
 
   String get _me {
     final uid = _auth.currentUser?.uid;
@@ -30,13 +38,16 @@ class FirebaseSocialService implements SocialService {
     return uid;
   }
 
-  Future<String> _pseudoOf(String uid) async {
-    final cached = _pseudoCache[uid];
-    if (cached != null) return cached;
-    final snap = await _db.collection('users').doc(uid).get();
-    final pseudo = (snap.data()?['pseudo'] as String?) ?? 'Joueur supprimé';
-    return _pseudoCache[uid] = pseudo;
-  }
+  Future<String> _pseudoOf(String uid) =>
+      _pseudoCache.putIfAbsent(uid, () async {
+        try {
+          final snap = await _db.collection('users').doc(uid).get();
+          return (snap.data()?['pseudo'] as String?) ?? 'Joueur supprimé';
+        } on Object {
+          _pseudoCache.remove(uid); // retry next time
+          rethrow;
+        }
+      });
 
   Future<T> _guard<T>(Future<T> Function() action) async {
     try {
@@ -55,6 +66,10 @@ class FirebaseSocialService implements SocialService {
   @override
   Stream<List<Friendship>> friendships() {
     final me = _me;
+    return _shared.of('friends/$me', () => _friendships(me));
+  }
+
+  Stream<List<Friendship>> _friendships(String me) {
     return _db
         .collection('friendships')
         .where('users', arrayContains: me)
@@ -153,6 +168,10 @@ class FirebaseSocialService implements SocialService {
   @override
   Stream<List<Invite>> pendingInvites() {
     final me = _me;
+    return _shared.of('invites/$me', () => _pendingInvites(me));
+  }
+
+  Stream<List<Invite>> _pendingInvites(String me) {
     Stream<List<Invite>> query(String field, String otherField) => _db
         .collection('invites')
         .where(field, isEqualTo: me)

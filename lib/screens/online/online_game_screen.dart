@@ -3,11 +3,16 @@ import 'dart:async';
 import 'package:farkle_rules/farkle_rules.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../chat/chat_panel.dart';
+import '../../chat/chat_scope.dart';
+import '../../chat/chat_service.dart';
 import '../../online/online_scope.dart';
 import '../../online/online_service.dart';
+import '../../notifications/active_game.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/dice_board.dart';
 import '../../widgets/die_face.dart';
+import '../../widgets/tavern_loader.dart';
 import '../game_screen.dart' show BustMessage, ModeBadge;
 import '../rules_screen.dart';
 
@@ -19,14 +24,14 @@ class OnlineGameScreen extends StatefulWidget {
     super.key,
     required this.gameId,
     required this.me,
-    this.bustDelay = const Duration(milliseconds: 2500),
+    this.bustDelay = const Duration(milliseconds: 1000),
   });
 
   final String gameId;
   final String me;
 
-  /// Délai entre les dés rouges et le message « Bust ! » (la séquence dure
-  /// 60 % de ce délai de plus ensuite).
+  /// Délai entre les dés rouges et le message « Bust ! » (le message reste
+  /// ensuite affiché la moitié de ce délai : 1 s + 0,5 s ≈ 1,5 s au total).
   final Duration bustDelay;
 
   @override
@@ -34,6 +39,13 @@ class OnlineGameScreen extends StatefulWidget {
 }
 
 class _OnlineGameScreenState extends State<OnlineGameScreen> {
+  @override
+  void initState() {
+    super.initState();
+    // Partie affichée : ses notifications ne s'affichent pas.
+    activeGameId.value = widget.gameId;
+  }
+
   late Stream<OnlineGame?> _stream = OnlineScope.of(context)
       .game(widget.gameId);
   Set<int> _selected = {};
@@ -64,6 +76,155 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
   bool _claiming = false;
   String? _askShownFor;
 
+  // Chat: messages (decrypted by the service), unread badge, pop-up.
+  final ValueNotifier<List<ChatMessage>> _chatMessages = ValueNotifier([]);
+  StreamSubscription<List<ChatMessage>>? _chatSub;
+  Set<String>? _chatKnown; // null until the first snapshot
+  ChatMessage? _toast;
+  Timer? _toastTimer;
+  bool _chatOpen = false;
+
+  /// Unread messages from other players.
+  int get _unread => _chatMessages.value
+      .where((m) => m.from != widget.me && !m.seenBy.contains(widget.me))
+      .length;
+
+  void _startChat(OnlineGame g) {
+    if (_chatSub != null) return;
+    final chat = ChatScope.maybeOf(context);
+    if (chat == null) return;
+    _chatSub = chat.messages(g.id).listen((list) {
+      if (!mounted) return;
+      final known = _chatKnown;
+      _chatKnown = {for (final m in list) m.id};
+      _chatMessages.value = list;
+      if (known != null && !_chatOpen) {
+        final fresh = list.where(
+          (m) => !known.contains(m.id) && m.from != widget.me,
+        );
+        if (fresh.isNotEmpty) _showToast(fresh.last);
+      }
+      setState(() {});
+    }, onError: (Object _) {});
+  }
+
+  void _showToast(ChatMessage m) {
+    _toastTimer?.cancel();
+    setState(() => _toast = m);
+    _toastTimer = Timer(const Duration(seconds: 4), () {
+      if (mounted) setState(() => _toast = null);
+    });
+  }
+
+  Future<void> _openChat(OnlineGame g) async {
+    final chat = ChatScope.maybeOf(context);
+    if (chat == null) return;
+    _toastTimer?.cancel();
+    setState(() {
+      _chatOpen = true;
+      _toast = null;
+    });
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => ChatPanel(
+        messages: _chatMessages,
+        me: widget.me,
+        others: [
+          for (final p in g.players)
+            if (p != widget.me && !g.removed.contains(p)) p,
+        ],
+        nameOf: (uid) => _name(g, uid),
+        onSend: (text) => chat.send(
+          gameId: g.id,
+          me: widget.me,
+          players: g.players,
+          text: text,
+        ),
+        onSeen: (ids) => unawaited(
+          chat
+              .markSeen(gameId: g.id, me: widget.me, messageIds: ids)
+              .catchError((Object _) {}),
+        ),
+      ),
+    );
+    if (mounted) setState(() => _chatOpen = false);
+  }
+
+  Widget _chatButton(OnlineGame g) {
+    final unread = _unread;
+    return Align(
+      alignment: Alignment.centerRight,
+      child: TextButton.icon(
+        key: const ValueKey('chat-button'),
+        onPressed: () => _openChat(g),
+        icon: const Icon(Icons.chat_bubble_outline),
+        label: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text('Chat'),
+            if (unread > 0) ...[
+              const SizedBox(width: 6),
+              Container(
+                key: const ValueKey('chat-badge'),
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  color: Colors.red,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(
+                  '$unread',
+                  style: const TextStyle(color: Colors.white, fontSize: 12),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _chatToast(OnlineGame g, ChatMessage m) {
+    return Positioned(
+      top: 8,
+      left: 16,
+      right: 16,
+      child: SafeArea(
+        child: GestureDetector(
+          onTap: () => _openChat(g),
+          child: Container(
+            key: const ValueKey('chat-toast'),
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: Colors.black.withValues(alpha: 0.72),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  _name(g, m.from),
+                  style: const TextStyle(
+                    color: MedColors.gold,
+                    fontWeight: FontWeight.bold,
+                    fontSize: 12,
+                  ),
+                ),
+                Text(
+                  m.text ?? chatUnreadableText,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: Colors.white),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -77,7 +238,7 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
     }, onError: (Object _) {});
   }
 
-  /// Signal de présence toutes les 30 s, et suivi de celle des autres joueurs.
+  /// Signal de présence toutes les 60 s, et suivi de celle des autres joueurs.
   void _startPresence() {
     if (_presenceStarted) return;
     _presenceStarted = true;
@@ -158,6 +319,7 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
 
   @override
   void dispose() {
+    if (activeGameId.value == widget.gameId) activeGameId.value = null;
     for (final t in _timers) {
       t.cancel();
     }
@@ -165,6 +327,9 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
     _beatTimer?.cancel();
     _liveSub?.cancel();
     _presenceSub?.cancel();
+    _chatSub?.cancel();
+    _toastTimer?.cancel();
+    _chatMessages.dispose();
     super.dispose();
   }
 
@@ -185,7 +350,7 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
         if (!mounted) return;
         setState(() => _bustMessage = true);
         _timers.add(
-          Timer(widget.bustDelay * 0.6, () {
+          Timer(widget.bustDelay * 0.5, () {
             if (mounted) setState(() => _bustEvent = null);
           }),
         );
@@ -306,18 +471,12 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
             }
             final g = snap.data;
             if (g == null) {
-              return const Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    CircularProgressIndicator(),
-                    SizedBox(height: 12),
-                    Text('Création de la partie…'),
-                  ],
-                ),
-              );
+              return const TavernLoader();
             }
             _watchEvents(g);
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted) _startChat(g);
+            });
             if (g.isGroup && !g.isOver) _startPresence();
             if (g.askHostRemove == null) _askShownFor = null;
             if (g.askHostRemove case final uid?
@@ -332,10 +491,11 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
               _diceSeen = g.turn.dice;
               _selected = {};
             }
-            return Padding(
+            final body = Padding(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
               child: Column(
                 children: [
+                  if (ChatScope.maybeOf(context) != null) _chatButton(g),
                   Expanded(
                     child: ListView(
                       children: [
@@ -412,6 +572,12 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
                   ..._actions(g),
                 ],
               ),
+            );
+            return Stack(
+              children: [
+                Positioned.fill(child: body),
+                if (_toast case final t?) _chatToast(g, t),
+              ],
             );
           },
         ),

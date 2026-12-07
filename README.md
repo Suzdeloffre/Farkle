@@ -38,7 +38,12 @@ Jeu de dés inspiré de *Kingdom Come: Deliverance II*, en cours de refonte en *
 | Dés gardés à gauche, bust en deux temps (dés rouges, puis message) | ✅ Fait |
 | Parties en groupe (2 à 6 joueurs) : salon, hôte, délai de 3 min, dernier tour | ✅ Déployé, à tester à plusieurs |
 | Fluidité en ligne : sélection visible en direct, réveil du serveur, notifications hors du coup | ✅ Déployé, à tester à plusieurs |
-| Ouvrir le bon écran en touchant une notification | ⏳ À faire |
+| Ouvrir le bon écran en touchant une notification ; bannière quand l'appli est ouverte | ✅ Fait, à vérifier sur le téléphone après déploiement |
+| Notifications prioritaires (Chrome Android en veille), jeton renouvelé | ✅ Fait, à vérifier sur le téléphone après déploiement |
+| Chat chiffré de bout en bout dans les parties en ligne | ✅ Fait, à tester à plusieurs |
+| Bust plus court (≈ 1,5 s), Henris plus vif, choix Strict / Didactique contre Henris | ✅ Fait |
+| Moins de requêtes (cache web, flux partagés, présence 60 s), écran de chargement « taverne » | ✅ Fait |
+| Fenêtre « Nouveautés » à chaque nouvelle version (1.01) | ✅ Fait |
 
 ## Structure
 
@@ -76,6 +81,11 @@ Henris est le bot du jeu local. Ses règles de décision (scénarios A-01 à A-0
 - il garde tous les dés si tous marquent (dés chauds), sinon une petite suite, sinon le brelan (ou plus), sinon un seul dé (un 1, à défaut un 5) ; avec un brelan d'au moins 400 points, il ajoute les 1 et les 5 restants s'il y en a moins de 3 ;
 - avec 3, 4 ou 5 dés restants, il relance tant que le tour vaut moins de 400, 1 000 ou 2 000 points, sinon il banque ;
 - avec 2 dés ou moins à relancer, il banque, sauf une fois sur 4 : c'est la **folie**, il relance quand même et lance une phrase de bouffon.
+
+Il lance ses dés sans attendre et laisse sa sélection visible 0,9 s. Avant la partie, une fenêtre demande le mode
+du joueur (Strict ou Didactique) ; le dernier choix est mis en avant.
+
+Les choix d'implémentation des améliorations de décembre 2026 sont dans [docs/choix/](docs/choix/README.md).
 
 Pourquoi une chance sur 4 : une partie à 4 000 points ne dure qu'environ 6 tours pour Henris (6,5 en simulation), et il se retrouve environ 4 fois par partie avec 2 dés ou moins à relancer. Une chance sur 4 à chaque occasion donne en moyenne une folie par partie (1,06 en simulation de 2 000 parties Henris contre Henris ; 84 % des parties en ont au moins une, simulation de 4 000 parties). Une folie plus fréquente le ferait perdre trop souvent, une plus rare ne se verrait presque jamais.
 
@@ -136,6 +146,9 @@ Chaque requête vers Firebase porte un jeton App Check (reCAPTCHA Enterprise sur
 | Firefox refuse de demander l'autorisation des notifications sans clic de l'utilisateur. | Carte « Activer les notifications » sur l'accueil (demande sur un clic). |
 | GitHub signale les clés d'API Firebase comme « secrets ». | Ce sont des identifiants publics du projet, présents dans toute appli publiée. Protection réelle : règles de sécurité, restriction des clés par domaine et App Check. |
 | `com.example.farkle` est refusé par les stores. | Identifiant `fr.deloffre.farkle`, applis Firebase réenregistrées. |
+| La notification « à vous de jouer » arrivait sur l'ordinateur mais pas sur le téléphone (PWA). | Envois en priorité haute (`Urgency: high`, TTL) pour Chrome Android en veille, jeton réenregistré à chaque ouverture et toutes les 12 h, bannière interne quand l'appli est ouverte. Détail : [docs/choix/notifications.md](docs/choix/notifications.md). |
+| Chat « chiffré » alors que Firebase stocke les messages. | Chiffrement de bout en bout (X25519 + AES-GCM, une enveloppe par appareil) : Firebase ne voit que du texte chiffré. Détail : [docs/choix/chat.md](docs/choix/chat.md). |
+| Plusieurs écrans ouvraient chacun leur abonnement Firestore à la même donnée. | Flux partagés (`SharedStream`) et cache IndexedDB sur le web. Détail : [docs/choix/cache-chargement.md](docs/choix/cache-chargement.md). |
 
 ## Démarrage rapide
 
