@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'account/account_scope.dart';
 import 'account/account_service.dart';
+import 'app_keys.dart';
 import 'online/online_scope.dart';
 import 'online/online_service.dart';
 import 'screens/home_screen.dart';
@@ -40,6 +41,7 @@ class FarkleApp extends StatelessWidget {
         child: OnlineScope(
           service: online,
           child: MaterialApp(
+            navigatorKey: appNavigatorKey,
             title: 'Farkle',
             debugShowCheckedModeBanner: false,
             theme: buildAppTheme(),

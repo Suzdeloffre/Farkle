@@ -209,13 +209,13 @@ void main() {
     );
     expect(tester.widget<FilledButton>(bank).onPressed, isNull);
 
-    await tester.pump(const Duration(milliseconds: 2400));
+    await tester.pump(const Duration(milliseconds: 900));
     expect(find.text('Bust !'), findsNothing);
     await tester.pump(const Duration(milliseconds: 200));
     expect(find.text('Bust !'), findsOneWidget);
     expect(find.text('Bob a fait un bust.'), findsOneWidget);
 
-    await tester.pump(const Duration(milliseconds: 1500));
+    await tester.pump(const Duration(milliseconds: 500));
     await tester.pumpAndSettle();
     expect(find.text('Bust !'), findsNothing);
     expect(tester.widget<FilledButton>(bank).onPressed, isNotNull);

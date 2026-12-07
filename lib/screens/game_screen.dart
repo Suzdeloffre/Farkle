@@ -21,7 +21,7 @@ class GameScreen extends StatefulWidget {
     required this.match,
     this.rollDie,
     this.bot,
-    this.bustDelay = const Duration(milliseconds: 2500),
+    this.bustDelay = const Duration(milliseconds: 1000),
     this.botStepDelay = const Duration(milliseconds: 900),
   });
 
@@ -31,7 +31,7 @@ class GameScreen extends StatefulWidget {
   final HenrisBot? bot;
 
   /// Délai entre l'affichage des dés rouges et le message « Bust ! » (le
-  /// tour passe 60 % de ce délai plus tard).
+  /// tour passe la moitié de ce délai plus tard : ≈ 1,5 s au total).
   final Duration bustDelay;
 
   /// Pause entre deux gestes du bot (lancer, sélection, validation).
@@ -146,7 +146,7 @@ class _GameScreenState extends State<GameScreen> {
     await Future<void>.delayed(widget.bustDelay);
     if (!mounted) return;
     setState(() => _bustMessage = true);
-    await Future<void>.delayed(widget.bustDelay * 0.6);
+    await Future<void>.delayed(widget.bustDelay * 0.5);
     if (!mounted) return;
     _finishTurn();
   }

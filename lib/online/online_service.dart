@@ -298,11 +298,11 @@ class OnlineTable {
   }
 }
 
-/// Un joueur est absent s'il n'a pas donné signe de vie depuis 75 s.
-const presenceTimeout = Duration(seconds: 75);
+/// Un joueur est absent s'il n'a pas donné signe de vie depuis 150 s.
+const presenceTimeout = Duration(seconds: 150);
 
-/// Fréquence du signal de présence.
-const presenceBeat = Duration(seconds: 30);
+/// Fréquence du signal de présence (60 s pour limiter les écritures).
+const presenceBeat = Duration(seconds: 60);
 
 bool isPresent(DateTime? lastSeen) =>
     lastSeen != null && DateTime.now().difference(lastSeen) <= presenceTimeout;

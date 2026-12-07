@@ -23,7 +23,7 @@ Un scénario par exigence. **Auto** : test automatique qui porte l'identifiant d
 | Id | Scénario | Vérif. |
 |---|---|---|
 | A-11 | Les dés gardés s'affichent dans une colonne à gauche ; seuls les dés relancés restent au centre. Après des dés chauds, les 6 reviennent au centre. | Auto |
-| A-12 | Bust : les dés s'affichent en rouge, puis après 2,5 s environ un message rouge « Bust ! » ; le tour ne passe qu'ensuite. | Auto |
+| A-12 | Bust : les dés s'affichent en rouge, puis après 1 s un message rouge « Bust ! » pendant 0,5 s ; le tour passe ensuite (≈ 1,5 s au total). | Auto |
 | A-13 | En ligne, l'adversaire voit le bust de la même façon (dés rouges, puis message). | Auto |
 | A-14 | Pendant l'attente du serveur, les dés roulent à l'écran au lieu de boutons seulement grisés. | Auto |
 

@@ -158,7 +158,7 @@ void main() {
     }
     expect(find.text('Bust !'), findsNothing);
 
-    await tester.pump(const Duration(milliseconds: 2400));
+    await tester.pump(const Duration(milliseconds: 900));
     expect(find.text('Bust !'), findsNothing);
 
     // Temps 2 : message rouge, boutons bloqués, le tour n'a pas encore passé.
@@ -174,7 +174,7 @@ void main() {
     expect(bank.onPressed, isNull);
 
     // Temps 3 : le tour passe.
-    await tester.pump(const Duration(milliseconds: 1500));
+    await tester.pump(const Duration(milliseconds: 500));
     await tester.pumpAndSettle();
     expect(find.text('Tableau des scores'), findsOneWidget);
     expect(find.textContaining('BUST', findRichText: true), findsWidgets);

@@ -5,9 +5,11 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../online/online_scope.dart';
 import '../../online/online_service.dart';
+import '../../notifications/active_game.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/dice_board.dart';
 import '../../widgets/die_face.dart';
+import '../../widgets/tavern_loader.dart';
 import '../game_screen.dart' show BustMessage, ModeBadge;
 import '../rules_screen.dart';
 
@@ -19,14 +21,14 @@ class OnlineGameScreen extends StatefulWidget {
     super.key,
     required this.gameId,
     required this.me,
-    this.bustDelay = const Duration(milliseconds: 2500),
+    this.bustDelay = const Duration(milliseconds: 1000),
   });
 
   final String gameId;
   final String me;
 
-  /// Délai entre les dés rouges et le message « Bust ! » (la séquence dure
-  /// 60 % de ce délai de plus ensuite).
+  /// Délai entre les dés rouges et le message « Bust ! » (le message reste
+  /// ensuite affiché la moitié de ce délai : 1 s + 0,5 s ≈ 1,5 s au total).
   final Duration bustDelay;
 
   @override
@@ -34,6 +36,13 @@ class OnlineGameScreen extends StatefulWidget {
 }
 
 class _OnlineGameScreenState extends State<OnlineGameScreen> {
+  @override
+  void initState() {
+    super.initState();
+    // Partie affichée : ses notifications ne s'affichent pas.
+    activeGameId.value = widget.gameId;
+  }
+
   late Stream<OnlineGame?> _stream = OnlineScope.of(context)
       .game(widget.gameId);
   Set<int> _selected = {};
@@ -77,7 +86,7 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
     }, onError: (Object _) {});
   }
 
-  /// Signal de présence toutes les 30 s, et suivi de celle des autres joueurs.
+  /// Signal de présence toutes les 60 s, et suivi de celle des autres joueurs.
   void _startPresence() {
     if (_presenceStarted) return;
     _presenceStarted = true;
@@ -158,6 +167,7 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
 
   @override
   void dispose() {
+    if (activeGameId.value == widget.gameId) activeGameId.value = null;
     for (final t in _timers) {
       t.cancel();
     }
@@ -185,7 +195,7 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
         if (!mounted) return;
         setState(() => _bustMessage = true);
         _timers.add(
-          Timer(widget.bustDelay * 0.6, () {
+          Timer(widget.bustDelay * 0.5, () {
             if (mounted) setState(() => _bustEvent = null);
           }),
         );
@@ -306,16 +316,7 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
             }
             final g = snap.data;
             if (g == null) {
-              return const Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    CircularProgressIndicator(),
-                    SizedBox(height: 12),
-                    Text('Création de la partie…'),
-                  ],
-                ),
-              );
+              return const TavernLoader();
             }
             _watchEvents(g);
             if (g.isGroup && !g.isOver) _startPresence();
