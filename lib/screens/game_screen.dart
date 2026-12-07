@@ -22,7 +22,7 @@ class GameScreen extends StatefulWidget {
     this.rollDie,
     this.bot,
     this.bustDelay = const Duration(milliseconds: 1000),
-    this.botStepDelay = const Duration(milliseconds: 900),
+    this.botSelectionDelay = const Duration(milliseconds: 900),
   });
 
   final Match match;
@@ -34,8 +34,9 @@ class GameScreen extends StatefulWidget {
   /// tour passe la moitié de ce délai plus tard : ≈ 1,5 s au total).
   final Duration bustDelay;
 
-  /// Pause entre deux gestes du bot (lancer, sélection, validation).
-  final Duration botStepDelay;
+  /// Durée pendant laquelle la sélection du bot reste visible avant qu'il
+  /// valide. Le bot lance ses dés sans attendre.
+  final Duration botSelectionDelay;
 
   /// Source des dés ; par défaut, un tirage aléatoire.
   final DieRoller? rollDie;
@@ -153,20 +154,24 @@ class _GameScreenState extends State<GameScreen> {
 
   // ── Bot ────────────────────────────────────────────────────────────────────
 
-  Future<void> _botPause() => Future<void>.delayed(widget.botStepDelay);
+  Future<void> _botPause() => Future<void>.delayed(widget.botSelectionDelay);
 
   /// Lance le tour du bot si c'est à lui de jouer (sans effet sinon).
   void _maybeStartBot() {
     if (mounted && _botTurn && !_match.isOver && !_botRunning) _playBot();
   }
 
-  /// Joue un tour complet : lancer, sélection visible, puis validation.
+  /// Joue un tour complet : lancer immédiat, sélection visible
+  /// (`botSelectionDelay`), puis validation immédiate.
   Future<void> _playBot() async {
     _botRunning = true;
     try {
       while (mounted && _botTurn && !_isBust) {
-        await _botPause();
-        if (!mounted) return;
+        if (_turn.phase != TurnPhase.awaitingRoll) {
+          // Les dés doivent être affichés (une frame) avant la sélection.
+          await WidgetsBinding.instance.endOfFrame;
+          if (!mounted) return;
+        }
         final before = _turn;
         if (_turn.phase == TurnPhase.awaitingRoll) {
           _roll();

@@ -2,12 +2,21 @@ import 'package:farkle_rules/farkle_rules.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/app_theme.dart';
+import '../settings/henris_mode_store.dart';
 import 'game_screen.dart';
+import 'henris_mode_dialog.dart';
 import 'rules_screen.dart';
 
 /// Configuration d'une partie locale : joueurs, noms et mode de chacun.
 class SetupScreen extends StatefulWidget {
-  const SetupScreen({super.key, this.rollDie});
+  const SetupScreen({
+    super.key,
+    this.rollDie,
+    this.henrisModeStore = const PrefsHenrisModeStore(),
+  });
+
+  /// Mémoire du dernier mode choisi contre Henris (remplacée dans les tests).
+  final HenrisModeStore henrisModeStore;
 
   /// Source des dés, transmise à la partie (remplacée dans les tests).
   final DieRoller? rollDie;
@@ -63,13 +72,21 @@ class _SetupScreenState extends State<SetupScreen> {
     );
   }
 
-  /// Partie à deux contre Henris, le bot : le joueur choisit son mode d'aide.
-  void _startAgainstHenris() {
+  /// Partie à deux contre Henris, le bot : une fenêtre demande le mode d'aide
+  /// (elle remplace l'interrupteur du joueur 1 pour cette partie).
+  Future<void> _startAgainstHenris() async {
+    final store = widget.henrisModeStore;
+    final last = await store.loadDidactic() ?? true;
+    if (!mounted) return;
+    final didactic = await showHenrisModeDialog(context, lastDidactic: last);
+    if (didactic == null || !mounted) return; // annulé : rien ne démarre
+    await store.saveDidactic(didactic);
+    if (!mounted) return;
     final typed = _players[0].controller.text.trim();
     final players = [
       PlayerScore(
         name: typed.isEmpty || typed == 'Joueur 1' ? 'Vous' : typed,
-        didactic: _players[0].didactic,
+        didactic: didactic,
       ),
       const PlayerScore(name: henrisName, isBot: true, didactic: false),
     ];
