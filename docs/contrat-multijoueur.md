@@ -32,8 +32,17 @@ L'appli regroupe les clics pendant 150 ms avant d'écrire.
 
 ## `games/{id}/presence/{uid}` et `tables/{id}/presence/{uid}`
 
-`{ lastSeen: request.time }`, écrit par le joueur lui-même toutes les 30 s tant que l'écran est ouvert.
-Absent = `lastSeen` de plus de 75 s.
+`{ lastSeen: request.time }`, écrit par le joueur lui-même toutes les 60 s tant que l'écran est ouvert.
+Absent = `lastSeen` de plus de 150 s.
+
+## `games/{id}/chat/{msgId}` (chat chiffré de bout en bout)
+
+`{ from: uid, sentAt: request.time, nonce, ct, eph, keys: {deviceId: enveloppe}, seenBy: [uid] }` (base64).
+Écrit par un joueur de la partie (`from == auth.uid`, `seenBy == [auth.uid]`), tant que la partie est active
+ou terminée depuis moins de 5 min ; seule mise à jour : ajouter son propre uid à `seenBy`.
+Supprimé par la maintenance 5 min après la fin (`chatPurged: true` posé ensuite sur la partie).
+Clés publiques : `users/{uid}/chatDevices/{deviceId}` = `{ pub, updatedAt }`, écrites par leur propriétaire.
+Protocole : [choix/chat.md](choix/chat.md).
 
 ## `tables/{id}` (salon, écrit par le serveur seulement)
 
@@ -68,6 +77,8 @@ Erreurs : `HttpsError('failed-precondition', code, { code })` avec des codes cou
 
 Envoyées par des déclencheurs `onDocumentWritten` sur `games/{id}` et `tables/{id}` (plus dans `playMove`) :
 invitation de groupe, salon lancé, c'est ton tour, question à l'hôte, fin de partie.
+Chaque envoi porte `webpush` (Urgency high, TTL 24 h, `tag` par partie, lien `/?screen=…&id=…`),
+`android` (priorité haute) et `apns` ; `data` = `{ screen, gameId | tableId }`. Pas de notification pour le chat.
 
 ## Historique `users/{uid}/history/{gameId}`
 

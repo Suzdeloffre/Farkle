@@ -398,7 +398,7 @@ describe('salons et présence (A-31, A-32)', () => {
   });
 });
 
-describe('chat chiffré (A-60 à A-69)', () => {
+describe('chat chiffré (A-80)', () => {
   const ctOk = 'A'.repeat(40);
   const message = (from, extra = {}) => ({
     from,

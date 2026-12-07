@@ -16,7 +16,7 @@ Un scénario par exigence. **Auto** : test automatique qui porte l'identifiant d
 | A-07 | Il banque (avec le maximum de points) s'il reste 2 dés ou moins, ou si 3, 4 ou 5 dés restent et que le tour vaut au moins 400, 1 000 ou 2 000 points. | Auto |
 | A-08 | Si banquer le fait gagner, il banque. Premier lancer sans points : relance gratuite. | Auto |
 | A-09 | Folie : une chance sur 4, à chaque occasion où il banquerait avec 2 dés ou moins, de relancer quand même, avec une phrase de bouffon. Simulation : environ 1 folie par partie. | Auto |
-| A-10 | À la configuration, « Jouer contre Henris » lance une partie à deux ; Henris joue seul, un geste toutes les 0,9 s environ, ses dés sélectionnés sont visibles ; on ne peut pas toucher ses dés. | Auto |
+| A-10 | Henris (bot) joue seul son tour. Il lance ses dés dès que c'est son tour et après chaque validation ; sa sélection reste visible 0,9 s avant qu'il valide ou mette en banque. Ses dés ne sont pas touchables. Un bust affiche les dés rouges 1 s, puis « Bust ! » 0,5 s, puis le tour passe. « Jouer contre Henris » nomme le joueur « Vous » et ajoute Henris comme adversaire (après choix du mode, voir A-44 à A-49). | Auto |
 
 ## Plateau de dés et bust (local et en ligne)
 
@@ -50,3 +50,69 @@ Un scénario par exigence. **Auto** : test automatique qui porte l'identifiant d
 | A-35 | Un joueur retiré ne joue plus ; il reste au classement sur une ligne grisée avec la mention « retiré ». S'il ne reste qu'un joueur, il gagne. | Auto |
 | A-36 | Les parties à deux (invitations actuelles) fonctionnent comme avant. | Auto |
 | A-37 | Partie en groupe réelle à 3 sur deux téléphones et un navigateur. | Manuel |
+
+## Henris : rythme et choix du mode
+
+| Id | Scénario | Vérif. |
+|---|---|---|
+| A-40 | Au début de son tour, Henris lance ses dés immédiatement (aucune attente). | Auto (`henris_test.dart`) |
+| A-41 | Les dés s'affichent (une frame) avant que la sélection de Henris apparaisse. | Auto |
+| A-42 | La sélection de Henris reste visible 0,9 s (délai par défaut), puis il valide. | Auto |
+| A-43 | Après une validation (garde et relance), Henris relance aussitôt. | Auto |
+| A-44 | « Jouer contre Henris » ouvre une fenêtre avec deux gros boutons « Strict » et « Didactique », chacun avec une phrase d'explication. | Auto |
+| A-45 | Choisir « Strict » lance la partie, joueur 1 en mode strict. | Auto |
+| A-46 | Choisir « Didactique » lance la partie, joueur 1 avec l'aide (remplace l'interrupteur du joueur 1). | Auto |
+| A-47 | Le dernier choix est mis en avant (bouton plein, « dernier choix ») ; didactique par défaut. | Auto |
+| A-48 | Le choix est mémorisé (shared_preferences) pour la fois suivante. | Auto (magasin en mémoire) ; persistance réelle à vérifier sur le téléphone |
+| A-49 | « Annuler » ne lance rien et ne change pas le choix mémorisé. | Auto |
+
+## Notifications
+
+| Id | Scénario | Vérif. |
+|---|---|---|
+| A-50 | Sur la page de la partie concernée, aucune bannière | Auto (test/notifications_test.dart) |
+| A-51 | Ailleurs dans l'appli, une notification déclenche une bannière | Auto |
+| A-52 | Le lien `/?screen=game&id=…` est lu au démarrage | Auto |
+| A-53 | Chaque écran (partie, invitations, amis) a sa destination | Auto |
+| A-54 | La bannière s'affiche puis disparaît seule | Auto |
+| A-55 | Aucune bannière pour la partie à l'écran (widget) | Auto |
+| A-56 | Le message serveur contient webpush (Urgency high, tag, lien), android (priorité, canal), apns | Auto (functions/src/messages.test.ts) |
+| A-57 | Demande d'ami et invitation produisent un envoi au bon destinataire avec le bon lien | Auto (functions) |
+| A-58 | PWA du téléphone fermée : « À vous de jouer » arrive en notification système ; la toucher ouvre la partie | Manuel |
+| A-59 | PWA ouverte sur l'accueil : bannière en haut, touchable, ouvre la partie ; demande d'ami et invitation de même (écrans amis / invitations) | Manuel |
+
+## Chat chiffré en partie
+
+| Id | Scénario | Vérif. |
+|---|---|---|
+| A-60 | Le chiffrement fait l'aller-retour : chaque appareil destinataire lit le message, le texte n'apparaît pas dans `ct` (`test/chat_test.dart`). La maintenance supprime le chat 5 min après la fin de la partie, pas avant ni pendant la partie (`functions/src/maintenance.emu.ts`). | Auto |
+| A-61 | Un appareil sans enveloppe (ou avec une autre clé) ne peut pas lire le message. | Auto |
+| A-62 | Un message altéré, rejoué dans une autre partie ou sous un autre expéditeur est refusé. | Auto |
+| A-63 | Un bouton « Chat » est présent dans la partie ; un message reçu affiche un pop-up (expéditeur et texte) et une pastille de non lus. | Auto |
+| A-64 | Le pop-up disparaît seul après environ 4 s ; la pastille reste tant que le message n'est pas lu. | Auto |
+| A-65 | Ouvrir le panneau marque les messages comme vus (y compris ceux qui arrivent panneau ouvert). | Auto |
+| A-66 | Un message envoyé affiche ✓, puis ✓✓ quand tous les autres joueurs l'ont vu. Émojis acceptés. | Auto |
+| A-67 | Un message sans enveloppe affiche « Message illisible sur cet appareil ». | Auto |
+| A-68 | La saisie est limitée à 300 caractères. | Auto |
+| A-69 | Les messages de soi ne déclenchent ni pop-up ni pastille ; la clé de l'appareil est publiée à la connexion. | Auto |
+| A-80 | Règles Firestore du chat : seuls les joueurs lisent et écrivent le chat ; `from` = auteur ; taille bornée ; écriture refusée 5 min après la fin ; seule mise à jour permise : ajouter son uid à `seenBy` ; `chatDevices` écrits par leur propriétaire (`firestore-tests/rules.test.js`, émulateur). | Auto |
+| A-81 | Chat réel entre 2 téléphones : message reçu, pop-up, pastille, ✓✓ après lecture. | Manuel |
+| A-82 | Partie à 3 joueurs ou plus : tous reçoivent le message. | Manuel |
+| A-83 | Après la fin d'une partie : le chat reste visible sur l'écran de fin, puis disparaît (compter jusqu'à 10 min, la maintenance passe toutes les 5 min). | Manuel |
+| A-84 | Se connecter sur un second appareil : il ne lit pas les anciens messages (« illisible »), mais lit les nouveaux. | Manuel |
+| A-85 | Vérifier dans la console Firebase qu'un message ne contient que du texte chiffré. | Manuel |
+
+## Cache et écran de chargement
+
+| Id | Scénario | Vérif. |
+|---|---|---|
+| A-70 | Plusieurs écrans qui écoutent la même donnée (profil, amis, invitations, parties en cours, salons, historique) partagent un seul abonnement Firestore ; le même objet `Stream` est rendu à chaque appel. | Auto (`test/cache_test.dart`) |
+| A-71 | Quand le dernier écran se désabonne, l'abonnement Firestore est fermé ; le suivant le rouvre (l'accueil reste silencieux pendant une partie, cf. A-25). | Auto |
+| A-72 | Un écran qui arrive plus tard reçoit tout de suite la dernière valeur sans relecture ; après une erreur, l'abonnement est rouvert au prochain écouteur. | Auto |
+| A-73 | Redessiner l'accueil (compte réémis, pseudo modifié) ne recrée aucun flux : 1 profil, 1 amis, 1 invitations, 1 parties en cours. | Auto |
+| A-74 | Le chargeur affiche le dé et le message exact « Vous entrez dans une taverne, mais un gros barbu vous empêche d'accéder aux tables de jeu, patientez… ». | Auto (`test/loader_test.dart`) |
+| A-75 | Le dé roule (position et face changent). | Auto |
+| A-76 | Avec « réduire les animations », le dé reste immobile et aucune animation ne tourne. | Auto |
+| A-77 | Le salon (`TableScreen`) affiche le chargeur tant que le salon n'est pas arrivé, puis le remplace. | Auto |
+| A-78 | Au démarrage sur le web : dé CSS animé et message sur fond parchemin dès l'ouverture, puis le même écran dans Flutter pendant Firebase/App Check, sans clignotement, puis l'accueil. | Manuel (navigateur) |
+| A-79 | Persistance web : après un premier chargement, recharger la page (même hors ligne un instant) affiche amis, parties en cours et historique depuis le cache ; deux onglets ouverts ensemble fonctionnent. Sur mobile, le cache est déjà actif. | Manuel (navigateur, téléphone) |

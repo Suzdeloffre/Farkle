@@ -14,7 +14,7 @@ step "Règles du jeu (farkle_rules)" bash -c 'cd packages/farkle_rules && dart t
 step "Cloud Functions" bash -c 'source ~/.nvm/nvm.sh >/dev/null && nvm use 22 >/dev/null && cd functions && npm test'
 
 if [ "${1:-}" = "--rules" ]; then
-  step "Règles Firestore (émulateur)" bash -c 'source ~/.nvm/nvm.sh >/dev/null && nvm use 22 >/dev/null && JAVA_HOME=/opt/android-studio/jbr npx firebase emulators:exec --only firestore "node firestore-tests/rules.test.js"'
+  step "Règles Firestore (émulateur)" bash -c 'source ~/.nvm/nvm.sh >/dev/null && nvm use 22 >/dev/null && JAVA_HOME=/opt/android-studio/jbr PATH=/opt/android-studio/jbr/bin:$PATH npx firebase emulators:exec --only firestore "node firestore-tests/rules.test.js"'
 fi
 
 echo
