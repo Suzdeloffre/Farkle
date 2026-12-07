@@ -378,23 +378,11 @@ describe('salons et présence (A-31, A-32)', () => {
     await assertFails(deleteDoc(doc(db('alice'), 'tables/t1')));
   });
 
-  test('présence du salon : écrite par soi, lue par les membres', async () => {
-    const mine = (uid) => doc(db(uid), 'tables/t1/presence', uid);
-    await assertSucceeds(setDoc(mine('bob'), { lastSeen: serverTimestamp() }));
-    await assertSucceeds(getDoc(doc(db('alice'), 'tables/t1/presence/bob')));
-    await assertFails(getDoc(doc(db('dave'), 'tables/t1/presence/bob')));
-    await assertFails(setDoc(doc(db('alice'), 'tables/t1/presence/bob'), { lastSeen: serverTimestamp() }));
-    await assertFails(setDoc(mine('dave'), { lastSeen: serverTimestamp() }));
-    await assertFails(setDoc(mine('bob'), { lastSeen: Timestamp.now() }));
-    await assertFails(setDoc(mine('bob'), { lastSeen: serverTimestamp(), x: 1 }));
-  });
-
-  test('présence de la partie : écrite par soi, lue par les joueurs', async () => {
-    await assertSucceeds(setDoc(doc(db('bob'), 'games/g1/presence/bob'), { lastSeen: serverTimestamp() }));
-    await assertSucceeds(getDoc(doc(db('alice'), 'games/g1/presence/bob')));
-    await assertFails(getDoc(doc(db('carol'), 'games/g1/presence/bob')));
-    await assertFails(setDoc(doc(db('carol'), 'games/g1/presence/carol'), { lastSeen: serverTimestamp() }));
-    await assertFails(setDoc(doc(db('alice'), 'games/g1/presence/bob'), { lastSeen: serverTimestamp() }));
+  test('présence : plus d’accès Firestore (déplacée dans Realtime Database)', async () => {
+    await assertFails(setDoc(doc(db('bob'), 'tables/t1/presence/bob'), { lastSeen: serverTimestamp() }));
+    await assertFails(getDoc(doc(db('alice'), 'tables/t1/presence/bob')));
+    await assertFails(setDoc(doc(db('bob'), 'games/g1/presence/bob'), { lastSeen: serverTimestamp() }));
+    await assertFails(getDoc(doc(db('alice'), 'games/g1/presence/bob')));
   });
 });
 

@@ -185,15 +185,33 @@ async function gameBattery(label, players, gameId, outsider) {
   await deny(cat, 'live/state horodatage choisi par le client', live(cur(), { by: cur().uid, selection: [0], updatedAt: new Date(0) }, []));
   await deny(cat, 'suppression de live/state', () => cur().commit([{ path: `${gp}/live/state`, delete: true }]));
 
-  // Presence.
+  // Presence: moved to Realtime Database; Firestore is closed to clients.
   const pres = (p, uid, data = {}, st = ['lastSeen']) => () => p.commit([{ path: `${gp}/presence/${uid}`, data, serverTime: st }]);
-  await allow(cat, 'présence de soi-même', pres(victim(), victim().uid));
-  await deny(cat, 'présence d\'un autre joueur', pres(cur(), victim().uid));
-  await deny(cat, 'présence d\'un non-membre (soi-même)', pres(outsider, outsider.uid));
-  await deny(cat, 'présence avec heure choisie par le client', pres(victim(), victim().uid, { lastSeen: new Date(0) }, []));
-  await deny(cat, 'présence avec champ supplémentaire', pres(victim(), victim().uid, { extra: 1 }));
-  await deny(cat, 'suppression de la présence d\'un autre', () => cur().commit([{ path: `${gp}/presence/${victim().uid}`, delete: true }]));
-  await deny(cat, 'lecture des présences par un non-membre', () => outsider.get(`${gp}/presence/${victim().uid}`));
+  await deny(cat, 'présence Firestore de soi-même (déplacée dans RTDB)', pres(victim(), victim().uid));
+  await deny(cat, 'présence Firestore d\'un autre joueur', pres(cur(), victim().uid));
+  await deny(cat, 'lecture Firestore des présences par un membre', () => cur().get(`${gp}/presence/${victim().uid}`));
+
+  // Presence in Realtime Database (REST API of the emulator).
+  const rtdb = (p, path, method = 'GET', body) => async () => {
+    const auth = p ? `&auth=${p.idToken}` : '';
+    const r = await fetch(`http://127.0.0.1:${process.env.EMU_DATABASE_PORT ?? 9000}/${path}.json?ns=farkle-bb20d-default-rtdb${auth}`, {
+      method, body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const t = await r.text();
+    if (!r.ok) throw new RestError(`rtdb.${method}`, r.status, t);
+    return t;
+  };
+  const here = { at: { '.sv': 'timestamp' } };
+  const rp = `presence/games/${gameId}`;
+  await allow(cat, 'RTDB : présence de soi-même', rtdb(victim(), `${rp}/${victim().uid}`, 'PUT', here));
+  await allow(cat, 'RTDB : lecture des présences de la partie', rtdb(cur(), rp));
+  await deny(cat, 'RTDB : présence d\'un autre joueur', rtdb(cur(), `${rp}/${victim().uid}`, 'PUT', here));
+  await deny(cat, 'RTDB : retrait de la présence d\'un autre', rtdb(cur(), `${rp}/${victim().uid}`, 'DELETE'));
+  await deny(cat, 'RTDB : heure choisie par le client', rtdb(victim(), `${rp}/${victim().uid}`, 'PUT', { at: 1 }));
+  await deny(cat, 'RTDB : champ supplémentaire', rtdb(victim(), `${rp}/${victim().uid}`, 'PUT', { ...here, x: 1 }));
+  await deny(cat, 'RTDB : lecture sans compte', rtdb(null, rp));
+  await deny(cat, 'RTDB : liste de toutes les parties', rtdb(outsider, 'presence/games'));
+  await deny(cat, 'RTDB : écriture hors de presence/', rtdb(outsider, `autre/${outsider.uid}`, 'PUT', here));
 
   // Race: simultaneous identical rolls by the current player.
   g = await getGame(players[0], gameId);
@@ -459,9 +477,8 @@ async function socialBattery(a, b, c, d, e) {
   await deny(cat2, 'écriture directe du salon par un invité (seats)', () => b.commit([{ path: tp, data: { seats: { [b.uid]: { status: 'joined', didactic: false } } }, mask: true, exists: true }]));
   await deny(cat2, 'écriture directe du salon par l\'hôte (members)', () => a.commit([{ path: tp, data: { members: [a.uid, c.uid] }, mask: true, exists: true }]));
   await deny(cat2, 'création d\'un salon à la main', () => c.commit([{ path: `tables/${randomId()}`, data: { host: c.uid, members: [c.uid, a.uid] }, exists: false }]));
-  await deny(cat2, 'présence salon d\'un autre membre', () => b.commit([{ path: `${tp}/presence/${a.uid}`, data: {}, serverTime: ['lastSeen'] }]));
-  await deny(cat2, 'présence salon par un non-membre', () => c.commit([{ path: `${tp}/presence/${c.uid}`, data: {}, serverTime: ['lastSeen'] }]));
-  await allow(cat2, 'présence salon par un membre', () => b.commit([{ path: `${tp}/presence/${b.uid}`, data: {}, serverTime: ['lastSeen'] }]));
+  await deny(cat2, 'présence Firestore du salon d\'un autre membre', () => b.commit([{ path: `${tp}/presence/${a.uid}`, data: {}, serverTime: ['lastSeen'] }]));
+  await deny(cat2, 'présence Firestore du salon par un membre (déplacée dans RTDB)', () => b.commit([{ path: `${tp}/presence/${b.uid}`, data: {}, serverTime: ['lastSeen'] }]));
   await allow(cat2, 'respondTable : b rejoint', tcall(b, 'respondTable', { tableId, accept: true, didactic: false }));
   await allow(cat2, 'l\'hôte retire e du salon', tcall(a, 'removePlayer', { tableId, uid: e.uid }));
   await deny(cat2, 'respondTable par un joueur retiré', tcall(e, 'respondTable', { tableId, accept: true, didactic: false }), { codes: ['not-invited'] });

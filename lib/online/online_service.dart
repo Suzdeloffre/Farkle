@@ -298,15 +298,6 @@ class OnlineTable {
   }
 }
 
-/// Un joueur est absent s'il n'a pas donné signe de vie depuis 150 s.
-const presenceTimeout = Duration(seconds: 150);
-
-/// Fréquence du signal de présence (60 s pour limiter les écritures).
-const presenceBeat = Duration(seconds: 60);
-
-bool isPresent(DateTime? lastSeen) =>
-    lastSeen != null && DateTime.now().difference(lastSeen) <= presenceTimeout;
-
 /// Coup refusé par le serveur. [code] : not-your-turn, wrong-phase,
 /// invalid-die, invalid-selection, nothing-to-bank, game-over, network…
 class OnlineMoveException implements Exception {
@@ -343,14 +334,16 @@ abstract class OnlineService {
   /// Réveille le serveur (`playMove` avec `warmup`) ; les erreurs sont ignorées.
   Future<void> warmup(String gameId);
 
-  /// Signal de présence ([table] : salon, sinon partie).
-  Future<void> heartbeat({required bool table, required String id});
+  /// Me marque présent sur l'écran du salon ([table]) ou de la partie, jusqu'à
+  /// [leavePresence] ou à la perte de connexion (retrait fait par le serveur
+  /// Realtime Database, sans signal périodique).
+  Future<void> enterPresence({required bool table, required String id});
 
-  /// Dernière présence de chaque joueur (uid → lastSeen).
-  Stream<Map<String, DateTime>> presence({
-    required bool table,
-    required String id,
-  });
+  /// Retire ma présence (écran fermé ou appli en arrière-plan).
+  Future<void> leavePresence({required bool table, required String id});
+
+  /// Joueurs présents sur cet écran (uids).
+  Stream<Set<String>> presence({required bool table, required String id});
 
   // ── Parties en groupe ────────────────────────────────────────────────────
 

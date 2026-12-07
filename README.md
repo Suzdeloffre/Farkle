@@ -44,6 +44,7 @@ Jeu de dés inspiré de *Kingdom Come: Deliverance II*, en cours de refonte en *
 | Bust plus court (≈ 1,5 s), Henris plus vif, choix Strict / Didactique contre Henris | ✅ Fait |
 | Moins de requêtes (cache web, flux partagés, présence 60 s), écran de chargement « taverne » | ✅ Fait |
 | Fenêtre « Nouveautés » à chaque nouvelle version (1.01) | ✅ Fait |
+| Présence des joueurs dans Realtime Database (plus de signal périodique) | ✅ Fait |
 
 ## Structure
 
@@ -148,6 +149,7 @@ Chaque requête vers Firebase porte un jeton App Check (reCAPTCHA Enterprise sur
 | `com.example.farkle` est refusé par les stores. | Identifiant `fr.deloffre.farkle`, applis Firebase réenregistrées. |
 | La notification « à vous de jouer » arrivait sur l'ordinateur mais pas sur le téléphone (PWA). | Envois en priorité haute (`Urgency: high`, TTL) pour Chrome Android en veille, jeton réenregistré à chaque ouverture et toutes les 12 h, bannière interne quand l'appli est ouverte. Détail : [docs/choix/notifications.md](docs/choix/notifications.md). |
 | Chat « chiffré » alors que Firebase stocke les messages. | Chiffrement de bout en bout (X25519 + AES-GCM, une enveloppe par appareil) : Firebase ne voit que du texte chiffré. Détail : [docs/choix/chat.md](docs/choix/chat.md). |
+| La présence (signal toutes les 60 s relu par chacun) faisait 44 % des lectures d'une partie à 5. | Présence dans Realtime Database, retirée par le serveur à la déconnexion : plus de signal périodique, -61 % de lectures par partie à 5 au total. Détail : [docs/choix/presence.md](docs/choix/presence.md). |
 | Plusieurs écrans ouvraient chacun leur abonnement Firestore à la même donnée. | Flux partagés (`SharedStream`) et cache IndexedDB sur le web. Détail : [docs/choix/cache-chargement.md](docs/choix/cache-chargement.md). |
 
 ## Démarrage rapide

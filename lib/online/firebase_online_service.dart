@@ -1,9 +1,18 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_database/firebase_database.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 import 'online_service.dart';
 import 'shared_stream.dart';
+
+/// Realtime Database instance (europe-west1, the only EU location offered):
+/// used only for presence, which it can clear on disconnect by itself.
+const rtdbUrl =
+    'https://farkle-bb20d-default-rtdb.europe-west1.firebasedatabase.app';
 
 /// Parties en ligne : lecture en direct dans Firestore, coups envoyés à la
 /// Cloud Function `playMove` (région Paris), seule à pouvoir modifier une
@@ -21,6 +30,15 @@ class FirebaseOnlineService implements OnlineService {
   final FirebaseAuth _auth;
   final FirebaseFirestore _db;
   final FirebaseFunctions _functions;
+
+  /// Opened lazily: tests that never show presence do not need it.
+  late final FirebaseDatabase _rtdb = FirebaseDatabase.instanceFor(
+    app: Firebase.app(),
+    databaseURL: rtdbUrl,
+  );
+
+  /// `.info/connected` listeners, one per screen where I am present.
+  final Map<String, StreamSubscription<DatabaseEvent>> _presenceSubs = {};
 
   String get _me => _auth.currentUser!.uid;
 
@@ -179,33 +197,51 @@ class FirebaseOnlineService implements OnlineService {
     }
   }
 
-  CollectionReference<Map<String, dynamic>> _presence(bool table, String id) =>
-      _db.collection('${table ? 'tables' : 'games'}/$id/presence');
+  String _presencePath(bool table, String id) =>
+      'presence/${table ? 'tables' : 'games'}/$id';
 
   @override
-  Future<void> heartbeat({required bool table, required String id}) async {
+  Future<void> enterPresence({required bool table, required String id}) async {
+    final path = _presencePath(table, id);
+    if (_presenceSubs.containsKey(path)) return;
+    final me = _rtdb.ref('$path/$_me');
+    // Standard pattern: (re)arm onDisconnect then write, at each
+    // (re)connection; the server removes the entry when the link drops.
+    _presenceSubs[path] = _rtdb.ref('.info/connected').onValue.listen((e) async {
+      if (e.snapshot.value != true) return;
+      try {
+        await me.onDisconnect().remove();
+        await me.set({'at': ServerValue.timestamp});
+      } on Exception {
+        // Présence : sans gravité.
+      }
+    }, onError: (Object _) {});
+  }
+
+  @override
+  Future<void> leavePresence({required bool table, required String id}) async {
+    final path = _presencePath(table, id);
+    await _presenceSubs.remove(path)?.cancel();
+    final me = _rtdb.ref('$path/$_me');
     try {
-      await _presence(
-        table,
-        id,
-      ).doc(_me).set({'lastSeen': FieldValue.serverTimestamp()});
-    } on FirebaseException {
-      // Présence : sans gravité.
+      await me.onDisconnect().cancel();
+      await me.remove();
+    } on Exception {
+      // Déjà retirée ou hors ligne : le serveur la retirera.
     }
   }
 
   @override
-  Stream<Map<String, DateTime>> presence({
-    required bool table,
-    required String id,
-  }) => _presence(table, id).snapshots().map((s) {
-    final seen = <String, DateTime>{};
-    for (final d in s.docs) {
-      final t = (d.data()['lastSeen'] as Timestamp?)?.toDate();
-      if (t != null) seen[d.id] = t;
-    }
-    return seen;
-  });
+  Stream<Set<String>> presence({required bool table, required String id}) {
+    final path = _presencePath(table, id);
+    return _shared.of(
+      'presence:$path',
+      () => _rtdb.ref(path).onValue.map((e) {
+        final v = e.snapshot.value;
+        return v is Map ? v.keys.map((k) => '$k').toSet() : <String>{};
+      }),
+    );
+  }
 
   // ── Parties en groupe ────────────────────────────────────────────────────
 

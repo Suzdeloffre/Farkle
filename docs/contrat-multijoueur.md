@@ -30,10 +30,13 @@ Champs existants conservés (`scores`, `turns`, `current`, `first`, `round`, `tu
 Règles : écriture si `by == auth.uid == game.current` et partie active ; lecture par les joueurs.
 L'appli regroupe les clics pendant 150 ms avant d'écrire.
 
-## `games/{id}/presence/{uid}` et `tables/{id}/presence/{uid}`
+## Présence : Realtime Database `presence/{games|tables}/{id}/{uid}`
 
-`{ lastSeen: request.time }`, écrit par le joueur lui-même toutes les 60 s tant que l'écran est ouvert.
-Absent = `lastSeen` de plus de 150 s.
+`{ at: heure du serveur }`, écrit par le joueur lui-même à l'ouverture de l'écran (et à chaque reconnexion), retiré
+à la fermeture de l'écran, au passage en arrière-plan, et par le serveur à la perte de connexion (`onDisconnect`).
+Présent = l'entrée existe. Règles : `database.rules.json` (écriture de sa propre entrée seulement, heure du serveur,
+aucun autre champ ; lecture par un joueur connecté qui connaît l'identifiant, pas de liste des parties).
+Les anciennes sous-collections Firestore `presence` sont fermées aux clients (la maintenance supprime les restes).
 
 ## `games/{id}/chat/{msgId}` (chat chiffré de bout en bout)
 

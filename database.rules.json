@@ -1,0 +1,23 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "presence": {
+      "$kind": {
+        "$id": {
+          ".read": "auth != null && ($kind === 'games' || $kind === 'tables') && $id.length <= 40",
+          "$uid": {
+            ".write": "auth != null && auth.uid === $uid && ($kind === 'games' || $kind === 'tables') && $id.length <= 40",
+            ".validate": "newData.hasChildren(['at'])",
+            "at": {
+              ".validate": "newData.isNumber() && newData.val() === now"
+            },
+            "$other": {
+              ".validate": false
+            }
+          }
+        }
+      }
+    }
+  }
+}

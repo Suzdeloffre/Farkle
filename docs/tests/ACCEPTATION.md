@@ -133,5 +133,8 @@ Un scénario par exigence. **Auto** : test automatique qui porte l'identifiant d
 
 | Id | Scénario | Vérif. |
 |---|---|---|
-| A-93 | 420 attaques de bout en bout pendant de vraies parties (2, 3, 5 joueurs) : coups hors tour, écritures directes, courses, usurpations, chat, jetons… toutes refusées, parties inchangées (`docs/securite-simulation.md`). | Auto (`scripts/tests.sh --securite`) |
+| A-93 | 432 attaques de bout en bout pendant de vraies parties (2, 3, 5 joueurs) : coups hors tour, écritures directes, courses, usurpations, chat, jetons… toutes refusées, parties inchangées (`docs/securite-simulation.md`). | Auto (`scripts/tests.sh --securite`) |
+| A-95 | Présence : entrée à l'ouverture de la partie ou du salon, aucune écriture répétée, retrait en arrière-plan et rétablissement au retour, retrait à la sortie. | Auto (`test/group_test.dart`) |
+| A-96 | Règles Realtime Database de la présence : sa propre entrée seulement, heure du serveur, aucun autre champ, lecture d'une partie précise par un joueur connecté. | Auto (émulateur, `firestore-tests/database.rules.test.js`) |
+| A-97 | Deux appareils dans un salon : couper le réseau de l'un, son point passe au gris en quelques secondes. | Manuel |
 | A-94 | Charge : 1, 10 et 50 parties simultanées à l'émulateur terminées sans erreur (`docs/performance.md`). | Manuel (outil `tools/simulation/load_sim.mjs`) |

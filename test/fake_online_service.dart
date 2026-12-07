@@ -82,9 +82,11 @@ class FakeOnlineService implements OnlineService {
   /// Sélections publiées par le joueur local, dans l'ordre.
   final List<String> selections = [];
   final List<String> warmups = [];
-  final List<String> heartbeats = [];
+  /// Présences ouvertes par le joueur local (« table:t1 », « game:g1 »).
+  final Set<String> presentOn = {};
+  final List<String> presenceLog = [];
   LiveSelection? live;
-  final Map<String, Map<String, DateTime>> presences = {};
+  final Map<String, Set<String>> presences = {};
 
   /// Simule la sélection d'un autre joueur.
   void setLive(LiveSelection? l) {
@@ -92,7 +94,7 @@ class FakeOnlineService implements OnlineService {
     _changes.add(null);
   }
 
-  void setPresence(String key, Map<String, DateTime> m) {
+  void setPresence(String key, Set<String> m) {
     presences[key] = m;
     _changes.add(null);
   }
@@ -108,14 +110,22 @@ class FakeOnlineService implements OnlineService {
   Future<void> warmup(String gameId) async => warmups.add(gameId);
 
   @override
-  Future<void> heartbeat({required bool table, required String id}) async =>
-      heartbeats.add('${table ? 'table' : 'game'}:$id');
+  Future<void> enterPresence({required bool table, required String id}) async {
+    final key = '${table ? 'table' : 'game'}:$id';
+    presentOn.add(key);
+    presenceLog.add('enter $key');
+  }
 
   @override
-  Stream<Map<String, DateTime>> presence({
-    required bool table,
-    required String id,
-  }) => _watch(() => presences['${table ? 'table' : 'game'}:$id'] ?? {});
+  Future<void> leavePresence({required bool table, required String id}) async {
+    final key = '${table ? 'table' : 'game'}:$id';
+    presentOn.remove(key);
+    presenceLog.add('leave $key');
+  }
+
+  @override
+  Stream<Set<String>> presence({required bool table, required String id}) =>
+      _watch(() => presences['${table ? 'table' : 'game'}:$id'] ?? <String>{});
 
   // ── Parties en groupe ────────────────────────────────────────────────────
 

@@ -26,9 +26,9 @@ class TableScreen extends StatefulWidget {
 class _TableScreenState extends State<TableScreen> {
   late final OnlineService _service = OnlineScope.of(context);
   late final Stream<OnlineTable?> _table = _service.table(widget.tableId);
-  StreamSubscription<Map<String, DateTime>>? _presenceSub;
-  Timer? _beat;
-  Map<String, DateTime> _seen = {};
+  StreamSubscription<Set<String>>? _presenceSub;
+  AppLifecycleListener? _lifecycle;
+  Set<String> _seen = {};
   bool _busy = false;
   bool _opened = false;
 
@@ -38,18 +38,24 @@ class _TableScreenState extends State<TableScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) => _startPresence());
   }
 
+  void _enter() => unawaited(
+    _service
+        .enterPresence(table: true, id: widget.tableId)
+        .catchError((Object _) {}),
+  );
+
+  void _leave() => unawaited(
+    _service
+        .leavePresence(table: true, id: widget.tableId)
+        .catchError((Object _) {}),
+  );
+
+  /// Présent tant que l'écran est ouvert et visible ; le serveur me retire
+  /// seul si la connexion tombe.
   void _startPresence() {
     if (!mounted) return;
-    void beat() => unawaited(
-      _service
-          .heartbeat(table: true, id: widget.tableId)
-          .catchError((Object _) {}),
-    );
-    beat();
-    _beat = Timer.periodic(presenceBeat, (_) {
-      beat();
-      if (mounted) setState(() {});
-    });
+    _enter();
+    _lifecycle = AppLifecycleListener(onHide: _leave, onShow: _enter);
     _presenceSub = _service.presence(table: true, id: widget.tableId).listen((
       m,
     ) {
@@ -59,7 +65,8 @@ class _TableScreenState extends State<TableScreen> {
 
   @override
   void dispose() {
-    _beat?.cancel();
+    _lifecycle?.dispose();
+    if (_presenceSub != null) _leave();
     _presenceSub?.cancel();
     super.dispose();
   }
@@ -251,7 +258,7 @@ class _TableScreenState extends State<TableScreen> {
           Icons.circle,
           key: ValueKey('presence-$uid'),
           size: 12,
-          color: isPresent(_seen[uid])
+          color: _seen.contains(uid)
               ? const Color(0xFF7CB342)
               : MedColors.disabled,
         ),

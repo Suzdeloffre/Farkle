@@ -21,8 +21,8 @@ source ~/.nvm/nvm.sh && nvm use 22
 (cd functions && npm run build)
 export JAVA_HOME=/opt/android-studio/jbr PATH=/opt/android-studio/jbr/bin:$PATH
 npx firebase emulators:exec --config tools/simulation/firebase.security.json \
-  --only auth,firestore,functions --project farkle-bb20d \
-  "EMU_AUTH_PORT=9199 EMU_FIRESTORE_PORT=8180 EMU_FUNCTIONS_PORT=5101 node tools/simulation/security_sim.mjs"
+  --only auth,firestore,functions,database --project farkle-bb20d \
+  "EMU_AUTH_PORT=9199 EMU_FIRESTORE_PORT=8180 EMU_FUNCTIONS_PORT=5101 EMU_DATABASE_PORT=9100 node tools/simulation/security_sim.mjs"
 ```
 
 Durée : environ 1 minute.
@@ -59,3 +59,15 @@ Le détail ligne par ligne (attendu, obtenu, résultat) est dans `tools/simulati
 Aucune : aucune attaque n'a été acceptée, et aucun refus n'est dû à une erreur 5xx.
 
 Remarque : plusieurs refus de règles Firestore s'affichent comme `evaluation error` (par exemple sur `live/state`) au lieu de `false` : le refus est correct, la seule différence avec le contrôle positif étant l'identité ou la valeur testée.
+
+## Présence dans Realtime Database (7 décembre 2026)
+
+La présence a quitté Firestore (voir `docs/choix/presence.md`). La simulation vérifie désormais, à chaque partie :
+écritures Firestore de présence refusées pour tous ; en Realtime Database, sa propre entrée acceptée (contrôle),
+mais refus pour l'entrée d'un autre, son retrait, une heure choisie par le client, un champ en trop, une lecture
+sans compte, la liste de toutes les parties et une écriture hors de `presence/`. Résultat : 432 attaques, toutes
+refusées.
+
+Piège rencontré : l'émulateur Realtime Database n'applique les règles qu'à l'instance par défaut
+(`farkle-bb20d-default-rtdb`) ; une requête vers un autre espace de noms est ouverte. La première version de la
+simulation visait le mauvais et a signalé toutes les attaques comme acceptées.

@@ -96,7 +96,7 @@ Ordres de grandeur : 1 000 parties à 5 joueurs coûtent environ 1,5 $ après, s
 
 ## 4. Goulots et recommandations
 
-1. **Présence** : premier poste de lecture à 5 joueurs (1 050 lect. après, soit 44 % du total ; 2 050 avant) car chaque battement est relu par chaque joueur (N² lectures). Passer à 60 s a divisé ce poste par 2. Recommandation : lire la présence seulement dans le salon et quand un joueur est en retard (ou ne l'écouter qu'au tour de l'adversaire), ou passer à 120 s : -50 % de plus, soit environ -500 lectures par partie à 5.
+1. **Présence** : premier poste de lecture à 5 joueurs (1 050 lect. après, soit 44 % du total ; 2 050 avant) car chaque battement est relu par chaque joueur (N² lectures). Passer à 60 s a divisé ce poste par 2. **Fait ensuite (voir section 6)** : présence déplacée dans Realtime Database, sans signal périodique.
 2. **Lectures par écouteur de partie et sélection en direct** : proportionnelles à N × coups ; incompressibles tant que tous les joueurs voient la partie en direct. Seul levier : écrire moins souvent la sélection (regrouper sur 300 ms au lieu de 150 ms), au prix d'un affichage moins fluide.
 3. **Écouteur de l'accueil sous l'écran de partie** (avant) : N lectures par coup, supprimées par A-25 (-82 à -400 lectures par partie).
 4. **Chat** : ~95 à ~400 lectures et 10 suppressions par partie à 10 messages ; le plus coûteux est `seenBy` (une mise à jour par lecteur et par message, relue par tous). Option : regrouper les accusés de lecture à la fermeture du panneau (déjà un lot), ou limiter à l'hôte.
@@ -137,3 +137,26 @@ Lecture :
   la stratégie automatique banque dès 350 points.
 - Lectures/écritures facturées par partie : à relever dans la console Firebase (Utilisation) sur une journée de jeu
   réel ; le modèle de la section 3 donne l'ordre de grandeur.
+
+## 6. Présence dans Realtime Database (7 décembre 2026)
+
+Suite à la recommandation 1 : la présence (point vert/gris des salons et des parties de groupe) quitte Firestore.
+
+- Chemin `presence/{games|tables}/{id}/{uid}` = `{ at: heure du serveur }` (`database.rules.json`).
+- Écrite **une fois** à l'ouverture de l'écran (et à chaque reconnexion), retirée à la fermeture de l'écran, au
+  passage de l'appli en arrière-plan, et **par le serveur lui-même** à la perte de connexion (`onDisconnect`).
+- Plus aucun battement : absence visible en quelques secondes au lieu de 150 s.
+- Coût Realtime Database : facturé au volume téléchargé (quelques centaines d'octets par changement de présence),
+  largement dans la gratuité mensuelle (10 Go).
+
+Modèle Firestore par partie après ce changement (mêmes hypothèses que la section 3 ; la ligne « Présence » passe à 0) :
+
+| Taille | Avant le cache (lect. / écr.) | Cache + présence 60 s | Cache + présence RTDB | Coût | Variation totale |
+|---|---|---|---|---|---|
+| 2 joueurs | 424 / 160 | 377 / 150 | 309 / 118 | 0,027 ¢ | -26 % |
+| 3 joueurs | 1 048 / 285 | 818 / 240 | 575 / 162 | 0,043 ¢ | -44 % |
+| 5 joueurs | 3 413 / 597 | 2 363 / 447 | 1 313 / 242 | 0,082 ¢ | -61 % |
+
+Le modèle de la section 3 comptait une présence aussi pour les duels ; l'appli ne l'utilise qu'en groupe : la ligne
+« 2 joueurs » était donc pessimiste dès l'origine. La gratuité quotidienne couvre désormais environ 38 parties à
+5 joueurs par jour (lectures : 1 313 par partie).
