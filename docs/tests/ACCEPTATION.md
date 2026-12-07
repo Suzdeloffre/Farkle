@@ -128,3 +128,10 @@ Un scénario par exigence. **Auto** : test automatique qui porte l'identifiant d
 | A-88 | Une fois fermée, elle ne revient pas pour cette version. | Auto |
 | A-89 | Nouveau joueur : pas de fenêtre, la version est mémorisée. | Auto |
 | A-90 | Sur le téléphone (PWA mise à jour) : la fenêtre apparaît à la prochaine ouverture, puis plus jamais pour la 1.01. | Manuel |
+
+## Simulation (sécurité et charge)
+
+| Id | Scénario | Vérif. |
+|---|---|---|
+| A-93 | 420 attaques de bout en bout pendant de vraies parties (2, 3, 5 joueurs) : coups hors tour, écritures directes, courses, usurpations, chat, jetons… toutes refusées, parties inchangées (`docs/securite-simulation.md`). | Auto (`scripts/tests.sh --securite`) |
+| A-94 | Charge : 1, 10 et 50 parties simultanées à l'émulateur terminées sans erreur (`docs/performance.md`). | Manuel (outil `tools/simulation/load_sim.mjs`) |
