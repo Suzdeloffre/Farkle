@@ -11,6 +11,7 @@ Les spécifications ont été fixées avec l'utilisateur avant de coder (répons
 | Notifications | Sur la partie : rien ; ailleurs dans l'appli : bannière ; appli fermée : notification système. Le téléphone utilise la PWA | [notifications.md](notifications.md) |
 | Henris | Lancer immédiat, sélection visible 0,9 s ; fenêtre Strict / Didactique avec le dernier choix mis en avant | [henris.md](henris.md) |
 | Requêtes | Cache web, présence toutes les 60 s, profils et pseudos en cache ; seuls les dés et leur sélection restent en temps réel | [cache-chargement.md](cache-chargement.md) |
+| Nouveautés | Fenêtre « Nouveautés de la version 1.01 » à la prochaine ouverture, bouton « ✓ Fermer », une fois par version, pas pour un nouveau joueur | `lib/whats_new/whats_new.dart` : `appDisplayVersion` et `releaseNotes` à mettre à jour à chaque version ; version vue mémorisée avec `shared_preferences` ; « nouveau joueur » = rien de mémorisé et non connecté |
 | Chargement | Dé qui roule + « Vous entrez dans une taverne… » au démarrage et à l'ouverture d'une partie ou d'un salon | [cache-chargement.md](cache-chargement.md) |
 
 ## Organisation du travail

@@ -43,6 +43,7 @@ Jeu de dés inspiré de *Kingdom Come: Deliverance II*, en cours de refonte en *
 | Chat chiffré de bout en bout dans les parties en ligne | ✅ Fait, à tester à plusieurs |
 | Bust plus court (≈ 1,5 s), Henris plus vif, choix Strict / Didactique contre Henris | ✅ Fait |
 | Moins de requêtes (cache web, flux partagés, présence 60 s), écran de chargement « taverne » | ✅ Fait |
+| Fenêtre « Nouveautés » à chaque nouvelle version (1.01) | ✅ Fait |
 
 ## Structure
 

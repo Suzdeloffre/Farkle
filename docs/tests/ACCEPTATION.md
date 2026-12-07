@@ -116,3 +116,13 @@ Un scénario par exigence. **Auto** : test automatique qui porte l'identifiant d
 | A-77 | Le salon (`TableScreen`) affiche le chargeur tant que le salon n'est pas arrivé, puis le remplace. | Auto |
 | A-78 | Au démarrage sur le web : dé CSS animé et message sur fond parchemin dès l'ouverture, puis le même écran dans Flutter pendant Firebase/App Check, sans clignotement, puis l'accueil. | Manuel (navigateur) |
 | A-79 | Persistance web : après un premier chargement, recharger la page (même hors ligne un instant) affiche amis, parties en cours et historique depuis le cache ; deux onglets ouverts ensemble fonctionnent. Sur mobile, le cache est déjà actif. | Manuel (navigateur, téléphone) |
+
+## Fenêtre « Nouveautés »
+
+| Id | Scénario | Vérif. |
+|---|---|---|
+| A-86 | Règle : la fenêtre s'affiche une fois par version ; pas pour un nouveau joueur (non connecté, rien de mémorisé). | Auto (`test/whats_new_test.dart`) |
+| A-87 | Un joueur existant voit « Nouveautés de la version 1.01 » et la liste des changements ; « ✓ Fermer » la ferme et mémorise la version. | Auto |
+| A-88 | Une fois fermée, elle ne revient pas pour cette version. | Auto |
+| A-89 | Nouveau joueur : pas de fenêtre, la version est mémorisée. | Auto |
+| A-90 | Sur le téléphone (PWA mise à jour) : la fenêtre apparaît à la prochaine ouverture, puis plus jamais pour la 1.01. | Manuel |

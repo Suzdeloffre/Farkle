@@ -12,6 +12,7 @@ import 'screens/home_screen.dart';
 import 'social/social_scope.dart';
 import 'social/social_service.dart';
 import 'theme/app_theme.dart';
+import 'whats_new/whats_new.dart';
 
 class FarkleApp extends StatelessWidget {
   const FarkleApp({
@@ -21,6 +22,7 @@ class FarkleApp extends StatelessWidget {
     required this.online,
     this.chat,
     this.rollDie,
+    this.whatsNew,
   });
 
   /// Service de comptes (Firebase dans l'appli, faux service dans les tests).
@@ -38,6 +40,9 @@ class FarkleApp extends StatelessWidget {
   /// Source des dés ; remplacée dans les tests pour des lancers prévisibles.
   final DieRoller? rollDie;
 
+  /// Mémoire de la fenêtre « Nouveautés » (absente : fenêtre désactivée).
+  final WhatsNewStore? whatsNew;
+
   @override
   Widget build(BuildContext context) {
     return AccountScope(
@@ -53,7 +58,10 @@ class FarkleApp extends StatelessWidget {
               title: 'Farkle',
               debugShowCheckedModeBanner: false,
               theme: buildAppTheme(),
-              home: HomeScreen(rollDie: rollDie),
+              home: WhatsNewGate(
+                store: whatsNew,
+                child: HomeScreen(rollDie: rollDie),
+              ),
             ),
           ),
         ),

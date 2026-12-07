@@ -10,6 +10,7 @@ import 'online/firebase_online_service.dart';
 import 'security/app_check.dart';
 import 'social/firebase_social_service.dart';
 import 'theme/app_theme.dart';
+import 'whats_new/whats_new.dart';
 import 'widgets/tavern_loader.dart';
 
 void main() {
@@ -46,6 +47,7 @@ class _BootState extends State<_Boot> {
       accounts: FirebaseAccountService(beforeSignOut: push.forgetDevice),
       social: FirebaseSocialService(),
       online: FirebaseOnlineService(),
+      whatsNew: const PrefsWhatsNewStore(),
     );
   }
 
