@@ -5,6 +5,10 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 
+import 'notice_data.dart';
+import 'notice_router.dart';
+import 'sw_bridge.dart';
+
 /// Clé publique « Web Push » du projet (console Firebase → Paramètres →
 /// Cloud Messaging → Certificats Web Push). Publique par nature : elle
 /// identifie le projet auprès des navigateurs. Android n'en a pas besoin.
@@ -25,9 +29,22 @@ class PushService {
     FirebaseAuth? auth,
     FirebaseFirestore? firestore,
     FirebaseMessaging? messaging,
+    NoticeRouter? router,
+    Stream<RemoteMessage>? foregroundMessages,
+    Stream<RemoteMessage>? openedMessages,
   }) : _auth = auth ?? FirebaseAuth.instance,
        _db = firestore ?? FirebaseFirestore.instance,
-       _messaging = messaging ?? FirebaseMessaging.instance;
+       _messaging = messaging ?? FirebaseMessaging.instance,
+       router = router ?? NoticeRouter(),
+       _foreground = foregroundMessages,
+       _opened = openedMessages;
+
+  /// Shows banners and opens screens for notifications.
+  final NoticeRouter router;
+  final Stream<RemoteMessage>? _foreground;
+  final Stream<RemoteMessage>? _opened;
+  final List<StreamSubscription<Object?>> _subs = [];
+  Timer? _renewTimer;
 
   final FirebaseAuth _auth;
   final FirebaseFirestore _db;
@@ -47,6 +64,7 @@ class PushService {
   /// À appeler une fois au démarrage de l'appli.
   void start() {
     if (!_supported) return;
+    _listenMessages();
     // Jeton obtenu ou renouvelé : on l'associe au joueur connecté.
     _refreshSub = _messaging.onRegistered.listen((token) {
       _token = token;
@@ -56,7 +74,50 @@ class PushService {
     _authSub = _auth.authStateChanges().listen((user) {
       if (user != null) unawaited(_register(user.uid));
     });
+    // Browsers and FCM may rotate the token silently: refresh daily.
+    _renewTimer = Timer.periodic(const Duration(hours: 12), (_) {
+      final uid = _auth.currentUser?.uid;
+      if (uid != null) unawaited(_register(uid));
+    });
   }
+
+  void _listenMessages() {
+    // App open: in-app banner (silent for the game on screen).
+    _subs.add(
+      (_foreground ?? FirebaseMessaging.onMessage).listen((m) {
+        router.onForeground(_notice(m));
+      }),
+    );
+    // Tap on a system notification (app in background).
+    _subs.add(
+      (_opened ?? FirebaseMessaging.onMessageOpenedApp).listen((m) {
+        unawaited(router.open(_notice(m)));
+      }),
+    );
+    if (kIsWeb) {
+      // Tap while the PWA is already open, or launch from a notification.
+      _subs.add(
+        serviceWorkerClicks().listen(
+          (d) => unawaited(router.open(NoticeData.fromMap(d))),
+        ),
+      );
+      final launch = NoticeData.fromUri(launchUri());
+      if (launch != null) unawaited(router.open(launch));
+    } else {
+      // Tap on a notification that started the app (terminated).
+      unawaited(
+        _messaging.getInitialMessage().then((m) {
+          if (m != null) return router.open(_notice(m));
+        }).catchError((Object e) => debugPrint('Notification initiale : $e')),
+      );
+    }
+  }
+
+  NoticeData _notice(RemoteMessage m) => NoticeData.fromMap(
+    m.data,
+    title: m.notification?.title,
+    body: m.notification?.body,
+  );
 
   /// Vrai si l'utilisateur doit encore autoriser les notifications d'un clic
   /// (navigateurs : la demande n'est permise qu'en réponse à un geste).
@@ -64,6 +125,14 @@ class PushService {
     if (!kIsWeb || !_supported) return false;
     final s = await _messaging.getNotificationSettings();
     return s.authorizationStatus == AuthorizationStatus.notDetermined;
+  }
+
+  /// Vrai si le navigateur a bloqué les notifications (à débloquer dans ses
+  /// réglages : l'appli ne peut plus redemander).
+  Future<bool> isBlocked() async {
+    if (!kIsWeb || !_supported) return false;
+    final s = await _messaging.getNotificationSettings();
+    return s.authorizationStatus == AuthorizationStatus.denied;
   }
 
   /// Demande la permission (à appeler depuis un appui sur un bouton), puis
@@ -114,7 +183,11 @@ class PushService {
   }
 
   Future<void> dispose() async {
+    _renewTimer?.cancel();
     await _authSub?.cancel();
     await _refreshSub?.cancel();
+    for (final s in _subs) {
+      await s.cancel();
+    }
   }
 }

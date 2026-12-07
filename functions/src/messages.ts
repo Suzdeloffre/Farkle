@@ -246,3 +246,54 @@ export function tableNotices(
   }
   return [];
 }
+
+const SITE = 'https://farkle-jeu.web.app';
+
+/** Android notification channel (declared in AndroidManifest and created by the app). */
+export const ANDROID_CHANNEL = 'farkle_turns';
+
+/** Deep link opened when the notification is tapped (read by the app at start-up). */
+export function noticeLink(data: Record<string, string>): string {
+  const q = new URLSearchParams();
+  if (data.screen) q.set('screen', data.screen);
+  const id = data.gameId ?? data.tableId;
+  if (id) q.set('id', id);
+  const qs = q.toString();
+  return qs ? `${SITE}/?${qs}` : `${SITE}/`;
+}
+
+/**
+ * Full multicast message: common notification + web push (high urgency so
+ * phones in Doze deliver at once, tag to group by game), Android (high
+ * priority, channel) and APNs (immediate delivery).
+ */
+export function buildMessage(notice: Notice, tokens: string[]) {
+  const link = noticeLink(notice.data);
+  const tag = notice.data.gameId ?? notice.data.tableId ?? notice.data.screen ?? 'farkle';
+  return {
+    tokens,
+    notification: { title: notice.title, body: notice.body },
+    data: notice.data,
+    webpush: {
+      headers: { Urgency: 'high', TTL: '86400' },
+      notification: {
+        title: notice.title,
+        body: notice.body,
+        icon: `${SITE}/icons/Icon-192.png`,
+        badge: `${SITE}/icons/Icon-192.png`,
+        tag,
+        renotify: true,
+      },
+      fcmOptions: { link },
+    },
+    android: {
+      priority: 'high' as const,
+      ttl: 86400 * 1000,
+      notification: { channelId: ANDROID_CHANNEL, tag },
+    },
+    apns: {
+      headers: { 'apns-priority': '10' },
+      payload: { aps: { sound: 'default' } },
+    },
+  };
+}

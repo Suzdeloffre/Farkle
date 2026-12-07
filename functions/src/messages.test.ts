@@ -2,7 +2,9 @@ import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 
 import {
+  ANDROID_CHANNEL,
   TableDoc,
+  buildMessage,
   duelTimeoutNotices,
   friendshipNotice,
   gameNotices,
@@ -163,4 +165,34 @@ test('A-30 : salon, invitation de groupe puis salon lancé', () => {
   assert.deepEqual(go.map((x) => x.to), ['b']);
   assert.equal(go[0].data.gameId, 't1');
   assert.deepEqual(tableNotices(t, t, 't1', pseudoOf), []);
+});
+
+// A-56, A-57: payload construction
+test('A-56 payload webpush, android et apns', () => {
+  const m = buildMessage(
+    { to: 'b', title: 'À vous de jouer', body: 'x', data: { screen: 'game', gameId: 'g1' } },
+    ['t1'],
+  );
+  assert.equal(m.webpush.headers.Urgency, 'high');
+  assert.equal(m.webpush.notification.tag, 'g1');
+  assert.equal(m.webpush.fcmOptions.link, 'https://farkle-jeu.web.app/?screen=game&id=g1');
+  assert.equal(m.android.priority, 'high');
+  assert.equal(m.android.notification.channelId, ANDROID_CHANNEL);
+  assert.deepEqual(m.data, { screen: 'game', gameId: 'g1' });
+});
+
+test("A-57 demande d'ami et invitation : lien et destinataire", () => {
+  const f = friendshipNotice(
+    undefined,
+    { users: ['a', 'b'], requester: 'a', status: 'pending' },
+    pseudoOf,
+  )!;
+  assert.equal(buildMessage(f, ['t']).webpush.fcmOptions.link, 'https://farkle-jeu.web.app/?screen=friends');
+  const i = inviteNotice(
+    undefined,
+    { from: 'a', to: 'b', fromDidactic: true, status: 'pending' },
+    pseudoOf,
+  )!;
+  assert.equal(i.to, 'b');
+  assert.equal(buildMessage(i, ['t']).webpush.fcmOptions.link, 'https://farkle-jeu.web.app/?screen=invites');
 });

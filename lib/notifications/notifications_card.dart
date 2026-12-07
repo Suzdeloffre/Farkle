@@ -15,6 +15,8 @@ class NotificationsCard extends StatefulWidget {
 class _NotificationsCardState extends State<NotificationsCard> {
   late final Future<bool> _needed =
       pushService?.needsUserPermission() ?? Future.value(false);
+  late final Future<bool> _blocked =
+      pushService?.isBlocked() ?? Future.value(false);
   bool _hidden = false;
 
   Future<void> _enable() async {
@@ -35,7 +37,27 @@ class _NotificationsCardState extends State<NotificationsCard> {
     return FutureBuilder<bool>(
       future: _needed,
       builder: (context, snap) {
-        if (snap.data != true || _hidden) return const SizedBox.shrink();
+        if (_hidden) return const SizedBox.shrink();
+        if (snap.data != true) {
+          return FutureBuilder<bool>(
+            future: _blocked,
+            builder: (context, b) => b.data != true
+                ? const SizedBox.shrink()
+                : const Padding(
+                    padding: EdgeInsets.only(bottom: 8),
+                    child: Card(
+                      color: MedColors.leaderBg,
+                      child: ListTile(
+                        leading: Icon(Icons.notifications_off_outlined),
+                        title: Text('Notifications bloquées'),
+                        subtitle: Text(
+                          'Autorisez-les dans les réglages du site (cadenas du navigateur, ou réglages Android de l’appli) pour être prévenu.',
+                        ),
+                      ),
+                    ),
+                  ),
+          );
+        }
         return Padding(
           padding: const EdgeInsets.only(bottom: 8),
           child: Card(
