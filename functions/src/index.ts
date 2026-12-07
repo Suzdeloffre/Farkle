@@ -33,6 +33,7 @@ import {
   FriendshipDoc,
   InviteDoc,
   Notice,
+  buildMessage,
   TableDoc,
   duelTimeoutNotices,
   friendshipNotice,
@@ -75,11 +76,7 @@ async function send(notice: Notice): Promise<void> {
   const tokens = (await tokensRef.get()).docs.map((d) => d.id);
   if (tokens.length === 0) return;
 
-  const res = await getMessaging().sendEachForMulticast({
-    tokens,
-    notification: { title: notice.title, body: notice.body },
-    data: notice.data,
-  });
+  const res = await getMessaging().sendEachForMulticast(buildMessage(notice, tokens));
 
   // Jetons expirés ou désinstallés : on les retire.
   const stale = res.responses.flatMap((r, i) =>
