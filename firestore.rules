@@ -180,12 +180,8 @@ service cloud.firestore {
         allow delete: if false;
       }
 
-      // Présence : « je suis sur l'écran de la partie », écrite toutes les 60 s.
-      match /presence/{uid} {
-        allow read: if signedIn() && isPlayer(gameId);
-        allow create, update: if isOwner(uid) && isPlayer(gameId) && validPresence(request.resource.data);
-        allow delete: if isOwner(uid);
-      }
+      // La présence est dans Realtime Database (database.rules.json) : plus
+      // aucun accès client à games/{id}/presence.
     }
 
     function gamePath(gameId) {
@@ -219,10 +215,6 @@ service cloud.firestore {
         && data.seenBy == [request.auth.uid];
     }
 
-    function validPresence(data) {
-      return data.keys().hasOnly(['lastSeen']) && data.lastSeen == request.time;
-    }
-
     // Sélection valide : indices 0 à 5, sans doublon, hors dés déjà gardés
     // (`turn.locked`), écrite par le joueur courant d'une partie active.
     function validLive(data, game) {
@@ -244,12 +236,7 @@ service cloud.firestore {
     match /tables/{tableId} {
       allow read: if signedIn() && request.auth.uid in resource.data.members;
       allow write: if false;
-
-      match /presence/{uid} {
-        allow read: if signedIn() && isMember(tableId);
-        allow create, update: if isOwner(uid) && isMember(tableId) && validPresence(request.resource.data);
-        allow delete: if isOwner(uid);
-      }
+      // Présence du salon : Realtime Database (database.rules.json).
     }
 
     function isMember(tableId) {

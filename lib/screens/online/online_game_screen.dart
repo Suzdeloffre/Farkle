@@ -66,11 +66,12 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
 
   // Sélection en direct, présence et délai de 3 min (parties en groupe).
   Timer? _selectTimer;
-  Timer? _beatTimer;
   StreamSubscription<LiveSelection?>? _liveSub;
-  StreamSubscription<Map<String, DateTime>>? _presenceSub;
+  StreamSubscription<Set<String>>? _presenceSub;
+  AppLifecycleListener? _lifecycle;
+  OnlineService? _presenceService;
   LiveSelection? _live;
-  Map<String, DateTime> _seen = {};
+  Set<String> _seen = {};
   bool _setupDone = false;
   bool _presenceStarted = false;
   bool _claiming = false;
@@ -238,21 +239,29 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
     }, onError: (Object _) {});
   }
 
-  /// Signal de présence toutes les 60 s, et suivi de celle des autres joueurs.
+  void _enterPresence() => unawaited(
+    _presenceService
+        ?.enterPresence(table: false, id: widget.gameId)
+        .catchError((Object _) {}),
+  );
+
+  void _leavePresence() => unawaited(
+    _presenceService
+        ?.leavePresence(table: false, id: widget.gameId)
+        .catchError((Object _) {}),
+  );
+
+  /// Présent tant que l'écran est ouvert et visible (le serveur me retire
+  /// seul si la connexion tombe), et suivi de la présence des autres joueurs.
   void _startPresence() {
     if (_presenceStarted) return;
     _presenceStarted = true;
-    final service = OnlineScope.of(context);
-    void beat() => unawaited(
-      service
-          .heartbeat(table: false, id: widget.gameId)
-          .catchError((Object _) {}),
+    final service = _presenceService = OnlineScope.of(context);
+    _enterPresence();
+    _lifecycle = AppLifecycleListener(
+      onHide: _leavePresence,
+      onShow: _enterPresence,
     );
-    beat();
-    _beatTimer = Timer.periodic(presenceBeat, (_) {
-      beat();
-      if (mounted) setState(() {}); // réévalue qui est absent
-    });
     _presenceSub = service.presence(table: false, id: widget.gameId).listen((
       m,
     ) {
@@ -324,7 +333,8 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
       t.cancel();
     }
     _selectTimer?.cancel();
-    _beatTimer?.cancel();
+    _lifecycle?.dispose();
+    if (_presenceStarted) _leavePresence();
     _liveSub?.cancel();
     _presenceSub?.cancel();
     _chatSub?.cancel();
@@ -821,7 +831,7 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
                     Icons.circle,
                     key: ValueKey('presence-$uid'),
                     size: 10,
-                    color: isPresent(_seen[uid])
+                    color: _seen.contains(uid)
                         ? const Color(0xFF7CB342)
                         : MedColors.disabled,
                   ),

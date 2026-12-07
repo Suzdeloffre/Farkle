@@ -204,7 +204,7 @@ void main() {
             },
           ),
         );
-        o.setPresence('table:t1', {'bob': DateTime.now()});
+        o.setPresence('table:t1', {'bob'});
       },
     );
     await tester.tap(find.text('Invitations'));
@@ -217,7 +217,7 @@ void main() {
     Color dot(String uid) =>
         tester.widget<Icon>(find.byKey(ValueKey('presence-$uid'))).color!;
     expect(dot('bob'), isNot(dot('cat')), reason: 'bob présent, cat absent');
-    expect(online.heartbeats, contains('table:t1'));
+    expect(online.presentOn, contains('table:t1'));
 
     // Un seul joueur a rejoint : on ne peut pas lancer.
     expect(
@@ -280,6 +280,42 @@ void main() {
     expect(online.calls, ['respond t1 yes']);
   });
 
+  testWidgets(
+    'A-95 présence sans signal périodique : entrée, arrière-plan, retour, sortie',
+    (tester) async {
+      final (online, _) = await openApp(
+        tester,
+        setup: (o, me) {
+          o.put(sampleGroupGame(me: me, current: 'bob'));
+          o.setPresence('game:t1', {'bob'});
+        },
+      );
+      await openFirstGame(tester, 'Partie à 3 joueurs');
+      expect(online.presenceLog, ['enter game:t1']);
+      Color dot(String uid) =>
+          tester.widget<Icon>(find.byKey(ValueKey('presence-$uid'))).color!;
+      expect(dot('bob'), isNot(dot('cat')), reason: 'bob présent, cat absent');
+
+      // Aucune écriture répétée en restant sur l'écran.
+      await tester.pump(const Duration(minutes: 5));
+      expect(online.presenceLog, ['enter game:t1']);
+
+      // Appli en arrière-plan puis de retour.
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      expect(online.presentOn, isNot(contains('game:t1')));
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      expect(online.presentOn, contains('game:t1'));
+
+      // Quitter l'écran retire la présence.
+      tester.state<NavigatorState>(find.byType(Navigator).first).pop();
+      await tester.pumpAndSettle();
+      expect(online.presenceLog.last, 'leave game:t1');
+      expect(online.presentOn, isEmpty);
+    },
+  );
+
   testWidgets('A-33 compte à rebours puis demande de délai au serveur', (
     tester,
   ) async {
@@ -298,7 +334,7 @@ void main() {
     await openFirstGame(tester, 'Partie à 3 joueurs');
     expect(find.text('Temps restant : 0:00'), findsOneWidget);
     expect(online.warmups, ['t1']);
-    expect(online.heartbeats, contains('game:t1'));
+    expect(online.presentOn, contains('game:t1'));
     await tester.pump(const Duration(seconds: 1));
     expect(online.calls, contains('claim t1'));
   });
