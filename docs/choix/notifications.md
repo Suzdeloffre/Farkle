@@ -25,3 +25,28 @@ La cause n'est pas prouvable sans l'appareil ; l'hypothèse 1 est la plus probab
 ## Problèmes et solutions
 - Le canal `farkle_turns` n'est pas créé nativement (cela demanderait du code Kotlin dans MainActivity, hors périmètre) : Android utilise alors le canal de secours de FCM. Sans conséquence pour la PWA.
 - `register`/`onRegistered` (firebase_messaging 17) renvoie l'identifiant d'installation ; le serveur l'utilise comme jeton comme avant (les envois réussissent).
+
+## Cause réelle trouvée sur le téléphone (7 décembre 2026, après déploiement)
+
+Test piloté sur le téléphone (PWA Chrome Android, inspectée par le débogage à distance de Chrome via adb) :
+
+1. Demande d'ami, invitation : notifications système reçues ; les toucher ouvre Amis / Invitations. Bannière interne
+   sur l'accueil, rien sur la page de la partie : conforme.
+2. Puis plus rien sur le téléphone, alors que l'ordinateur recevait. Les logs montrent un envoi réussi vers 2 appareils
+   à 08:58:48, puis `registration-token-not-registered` pour l'un d'eux à 08:59:38 (jeton supprimé par le serveur).
+3. Dans la PWA : permission accordée, abonnement push présent, mais un **nouveau jeton créé à 08:58:53** dans
+   `firebase-messaging-database`, jamais enregistré dans `users/{uid}/fcmTokens`. Un rechargement de la page
+   l'a enregistré aussitôt.
+
+**Cause** : le service worker Firebase renouvelle le jeton de lui-même (ici après la mise à jour du service worker
+déployée le jour même), sans prévenir la page. L'ancien jeton devient invalide et le serveur le retire ; le nouveau
+n'était enregistré qu'au démarrage complet de l'appli. Une PWA sur téléphone est rarement relancée, seulement remise
+au premier plan : le téléphone restait sans jeton. L'ordinateur, rouvert plus souvent, continuait de recevoir.
+C'est l'explication du symptôme d'origine (« reçu sur l'ordinateur, pas sur le téléphone »).
+
+**Solution** : `TokenRefresher` (lib/notifications/token_refresher.dart). Le jeton est réenregistré à chaque retour
+au premier plan (au plus une fois toutes les 5 min), au démarrage et toutes les 12 h. Test de non-régression A-91.
+
+**Limite** : si le service worker renouvelle le jeton alors que l'appli n'est jamais rouverte, le téléphone ne reçoit
+plus rien jusqu'à la prochaine ouverture. Éviter de modifier `web/firebase-messaging-sw.js` sans raison : chaque
+modification déclenche une mise à jour du service worker sur tous les appareils.

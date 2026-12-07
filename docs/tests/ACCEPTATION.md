@@ -79,6 +79,8 @@ Un scénario par exigence. **Auto** : test automatique qui porte l'identifiant d
 | A-56 | Le message serveur contient webpush (Urgency high, tag, lien), android (priorité, canal), apns | Auto (functions/src/messages.test.ts) |
 | A-57 | Demande d'ami et invitation produisent un envoi au bon destinataire avec le bon lien | Auto (functions) |
 | A-58 | PWA du téléphone fermée : « À vous de jouer » arrive en notification système ; la toucher ouvre la partie | Manuel |
+| A-91 | Retour de l'appli au premier plan : le jeton de notification est réenregistré (au plus toutes les 5 min), car le service worker peut le renouveler sans prévenir la page. | Auto (`test/token_refresher_test.dart`) |
+| A-92 | PWA du téléphone : après un renouvellement du jeton, remettre l'appli au premier plan suffit pour recevoir de nouveau « À vous de jouer » appli fermée. | Manuel |
 | A-59 | PWA ouverte sur l'accueil : bannière en haut, touchable, ouvre la partie ; demande d'ami et invitation de même (écrans amis / invitations) | Manuel |
 
 ## Chat chiffré en partie

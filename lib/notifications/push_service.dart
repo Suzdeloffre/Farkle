@@ -4,10 +4,12 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleListener;
 
 import 'notice_data.dart';
 import 'notice_router.dart';
 import 'sw_bridge.dart';
+import 'token_refresher.dart';
 
 /// Clé publique « Web Push » du projet (console Firebase → Paramètres →
 /// Cloud Messaging → Certificats Web Push). Publique par nature : elle
@@ -45,6 +47,11 @@ class PushService {
   final Stream<RemoteMessage>? _opened;
   final List<StreamSubscription<Object?>> _subs = [];
   Timer? _renewTimer;
+  AppLifecycleListener? _lifecycle;
+  late final TokenRefresher _refresher = TokenRefresher(() {
+    final uid = _auth.currentUser?.uid;
+    if (uid != null) unawaited(_register(uid));
+  });
 
   final FirebaseAuth _auth;
   final FirebaseFirestore _db;
@@ -74,11 +81,14 @@ class PushService {
     _authSub = _auth.authStateChanges().listen((user) {
       if (user != null) unawaited(_register(user.uid));
     });
-    // Browsers and FCM may rotate the token silently: refresh daily.
-    _renewTimer = Timer.periodic(const Duration(hours: 12), (_) {
-      final uid = _auth.currentUser?.uid;
-      if (uid != null) unawaited(_register(uid));
-    });
+    // Browsers and FCM may rotate the token silently (the service worker
+    // renews it without telling the page): re-register when the app comes
+    // back to the foreground, and every 12 h while it stays open.
+    _lifecycle = AppLifecycleListener(onResume: _refresher.onResume);
+    _renewTimer = Timer.periodic(
+      const Duration(hours: 12),
+      (_) => _refresher.refreshNow(),
+    );
   }
 
   void _listenMessages() {
@@ -106,9 +116,12 @@ class PushService {
     } else {
       // Tap on a notification that started the app (terminated).
       unawaited(
-        _messaging.getInitialMessage().then((m) {
-          if (m != null) return router.open(_notice(m));
-        }).catchError((Object e) => debugPrint('Notification initiale : $e')),
+        _messaging
+            .getInitialMessage()
+            .then((m) {
+              if (m != null) return router.open(_notice(m));
+            })
+            .catchError((Object e) => debugPrint('Notification initiale : $e')),
       );
     }
   }
@@ -184,6 +197,7 @@ class PushService {
 
   Future<void> dispose() async {
     _renewTimer?.cancel();
+    _lifecycle?.dispose();
     await _authSub?.cancel();
     await _refreshSub?.cancel();
     for (final s in _subs) {
