@@ -3,6 +3,7 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 import 'online_service.dart';
+import 'shared_stream.dart';
 
 /// Parties en ligne : lecture en direct dans Firestore, coups envoyés à la
 /// Cloud Function `playMove` (région Paris), seule à pouvoir modifier une
@@ -23,23 +24,41 @@ class FirebaseOnlineService implements OnlineService {
 
   String get _me => _auth.currentUser!.uid;
 
-  @override
-  Stream<List<OnlineGame>> activeGames() => _db
-      .collection('games')
-      .where('players', arrayContains: _me)
-      .where('status', isEqualTo: 'active')
-      .snapshots()
-      .map((s) => [for (final d in s.docs) OnlineGame.fromMap(d.id, d.data())]);
+  /// One Firestore listener per piece of data, shared by every screen.
+  final _shared = SharedStreams();
+
+  /// Listeners opened so far (diagnostics and tests).
+  int get openedListeners => _shared.opened;
 
   @override
-  Stream<OnlineGame?> game(String id) =>
-      _db.collection('games').doc(id).snapshots().map((s) {
-        final data = s.data();
-        return data == null ? null : OnlineGame.fromMap(s.id, data);
-      });
+  Stream<List<OnlineGame>> activeGames() {
+    final me = _me;
+    return _shared.of(
+      'active/$me',
+      () => _db
+          .collection('games')
+          .where('players', arrayContains: me)
+          .where('status', isEqualTo: 'active')
+          .snapshots()
+          .map(
+            (s) => [for (final d in s.docs) OnlineGame.fromMap(d.id, d.data())],
+          ),
+    );
+  }
 
   @override
-  Stream<List<HistoryEntry>> history() => _db
+  Stream<OnlineGame?> game(String id) => _shared.of(
+    'game/$id',
+    () => _db.collection('games').doc(id).snapshots().map((s) {
+      final data = s.data();
+      return data == null ? null : OnlineGame.fromMap(s.id, data);
+    }),
+  );
+
+  @override
+  Stream<List<HistoryEntry>> history() => _shared.of('history/$_me', _history);
+
+  Stream<List<HistoryEntry>> _history() => _db
       .collection('users/$_me/history')
       .orderBy('finishedAt', descending: true)
       .limit(50)
@@ -206,23 +225,31 @@ class FirebaseOnlineService implements OnlineService {
   }
 
   @override
-  Stream<List<OnlineTable>> myTables() => _db
-      .collection('tables')
-      .where('members', arrayContains: _me)
-      .snapshots()
-      .map(
-        (s) =>
-            [for (final d in s.docs) OnlineTable.fromMap(d.id, d.data())]
-                .where((t) => t.status == TableStatus.lobby && !t.isExpired)
-                .toList(),
-      );
+  Stream<List<OnlineTable>> myTables() {
+    final me = _me;
+    return _shared.of(
+      'tables/$me',
+      () => _db
+          .collection('tables')
+          .where('members', arrayContains: me)
+          .snapshots()
+          .map(
+            (s) =>
+                [for (final d in s.docs) OnlineTable.fromMap(d.id, d.data())]
+                    .where((t) => t.status == TableStatus.lobby && !t.isExpired)
+                    .toList(),
+          ),
+    );
+  }
 
   @override
-  Stream<OnlineTable?> table(String id) =>
-      _db.collection('tables').doc(id).snapshots().map((s) {
-        final data = s.data();
-        return data == null ? null : OnlineTable.fromMap(s.id, data);
-      });
+  Stream<OnlineTable?> table(String id) => _shared.of(
+    'table/$id',
+    () => _db.collection('tables').doc(id).snapshots().map((s) {
+      final data = s.data();
+      return data == null ? null : OnlineTable.fromMap(s.id, data);
+    }),
+  );
 
   @override
   Future<String> createTable({

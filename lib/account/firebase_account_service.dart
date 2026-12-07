@@ -3,6 +3,7 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 
+import '../online/shared_stream.dart';
 import 'account_service.dart';
 
 /// Comptes avec Firebase Auth, profils dans Firestore.
@@ -44,11 +45,16 @@ class FirebaseAccountService implements AccountService {
   AccountUser? get currentUser => _toUser(_auth.currentUser);
 
   @override
-  Stream<Profile?> profile(String uid) =>
-      _users.doc(uid).snapshots().map((snap) {
-        final pseudo = snap.data()?['pseudo'];
-        return pseudo is String ? Profile(uid: uid, pseudo: pseudo) : null;
-      });
+  Stream<Profile?> profile(String uid) => _shared.of(
+    'profile/$uid',
+    () => _users.doc(uid).snapshots().map((snap) {
+      final pseudo = snap.data()?['pseudo'];
+      return pseudo is String ? Profile(uid: uid, pseudo: pseudo) : null;
+    }),
+  );
+
+  /// The profile is read by the home and account screens: one listener.
+  final _shared = SharedStreams();
 
   Future<T> _guard<T>(Future<T> Function() action) async {
     try {

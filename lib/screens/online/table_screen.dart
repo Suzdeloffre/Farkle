@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../online/online_scope.dart';
 import '../../online/online_service.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/tavern_loader.dart';
 import '../game_screen.dart' show ModeBadge;
 import '../social/mode_choice.dart';
 import 'online_game_screen.dart';
@@ -132,11 +133,11 @@ class _TableScreenState extends State<TableScreen> {
           builder: (context, snap) {
             final t = snap.data;
             if (t == null) {
-              return const Center(child: CircularProgressIndicator());
+              return const TavernLoader();
             }
             if (t.status == TableStatus.started) {
               _openGame(t);
-              return const Center(child: CircularProgressIndicator());
+              return const TavernLoader();
             }
             return _body(t);
           },
