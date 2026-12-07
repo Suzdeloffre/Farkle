@@ -68,6 +68,20 @@ service cloud.firestore {
           || getAfter(userPath(request.auth.uid)).data.pseudoLower != name);
     }
 
+    // Clés publiques de chat des appareils d'un utilisateur : lisibles par tous
+    // les connectés (pour lui chiffrer un message), écrites par lui seul. La
+    // clé privée ne quitte jamais l'appareil.
+    match /users/{uid}/chatDevices/{deviceId} {
+      allow read: if signedIn();
+      allow create, update: if isOwner(uid)
+        && request.resource.data.keys().hasOnly(['pub', 'updatedAt'])
+        && request.resource.data.pub is string
+        && request.resource.data.pub.size() >= 43 && request.resource.data.pub.size() <= 44
+        && request.resource.data.updatedAt == request.time
+        && deviceId.size() <= 32;
+      allow delete: if isOwner(uid);
+    }
+
     // Jetons de notification (un document par appareil), privés.
     match /users/{uid}/fcmTokens/{token} {
       allow read, delete: if isOwner(uid);
@@ -147,7 +161,26 @@ service cloud.firestore {
         allow delete: if false;
       }
 
-      // Présence : « je suis sur l'écran de la partie », écrite toutes les 30 s.
+      // Chat chiffré de bout en bout : le serveur ne stocke que du texte
+      // chiffré (nonce, ct, eph, keys). Lu et écrit par les seuls joueurs de
+      // la partie, tant qu'elle est active ou terminée depuis moins de 5 min ;
+      // la maintenance supprime ensuite les messages.
+      match /chat/{msgId} {
+        allow read: if signedIn() && isPlayer(gameId);
+        allow create: if signedIn() && isPlayer(gameId)
+          && chatOpen(get(gamePath(gameId)).data)
+          && validChatMessage(request.resource.data);
+        // Seul changement permis : ajouter son propre uid à seenBy.
+        allow update: if signedIn() && isPlayer(gameId)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['seenBy'])
+          && request.auth.uid in request.resource.data.seenBy
+          && !(request.auth.uid in resource.data.seenBy)
+          && request.resource.data.seenBy.size() == resource.data.seenBy.size() + 1
+          && request.resource.data.seenBy.hasAll(resource.data.seenBy);
+        allow delete: if false;
+      }
+
+      // Présence : « je suis sur l'écran de la partie », écrite toutes les 60 s.
       match /presence/{uid} {
         allow read: if signedIn() && isPlayer(gameId);
         allow create, update: if isOwner(uid) && isPlayer(gameId) && validPresence(request.resource.data);
@@ -162,6 +195,28 @@ service cloud.firestore {
     function isPlayer(gameId) {
       return exists(gamePath(gameId))
         && request.auth.uid in get(gamePath(gameId)).data.players;
+    }
+
+    // Partie active, ou terminée depuis moins de 5 minutes.
+    function chatOpen(game) {
+      return game.status == 'active'
+        || (game.updatedAt is timestamp
+            && game.updatedAt.toMillis() + 300000 > request.time.toMillis());
+    }
+
+    // Message chiffré : champs fixes, taille bornée (300 caractères = au plus
+    // 1200 octets, soit ~1600 caractères en base64), au plus 40 enveloppes
+    // (6 joueurs x 5 appareils), lu d'abord par son expéditeur.
+    function validChatMessage(data) {
+      return data.keys().hasOnly(['from', 'sentAt', 'nonce', 'ct', 'eph', 'keys', 'seenBy'])
+        && data.keys().hasAll(['from', 'sentAt', 'nonce', 'ct', 'eph', 'keys', 'seenBy'])
+        && data.from == request.auth.uid
+        && data.sentAt == request.time
+        && data.nonce is string && data.nonce.size() <= 32
+        && data.ct is string && data.ct.size() >= 24 && data.ct.size() <= 1700
+        && data.eph is string && data.eph.size() <= 64
+        && data.keys is map && data.keys.size() >= 1 && data.keys.size() <= 40
+        && data.seenBy == [request.auth.uid];
     }
 
     function validPresence(data) {

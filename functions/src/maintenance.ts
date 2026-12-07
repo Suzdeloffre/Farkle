@@ -2,6 +2,7 @@
 // - délai de jeu : duel : rappel après 20 h sans jouer, forfait à 24 h ;
 //   groupe : filet de sécurité du délai de 3 min (normalement un joueur appelle
 //   claimTimeout avant) ;
+// - chat : messages chiffrés des parties terminées depuis plus de 5 min ;
 // - nettoyage : invitations de plus d'un jour, parties terminées depuis plus
 //   de 7 jours (l'historique des joueurs reste), salons expirés, jetons de notification
 //   inutilisés depuis 60 jours.
@@ -22,6 +23,7 @@ export const TURN_LIMIT = 24 * HOUR;
 export const REMINDER_AFTER = 20 * HOUR;
 export const INVITE_RETENTION = DAY;
 export const GAME_RETENTION = 7 * DAY;
+export const CHAT_RETENTION = 5 * 60 * 1000;
 export const TOKEN_RETENTION = 60 * DAY;
 
 export type MaintenanceReport = {
@@ -31,6 +33,7 @@ export type MaintenanceReport = {
   tablesDeleted: number;
   invitesDeleted: number;
   gamesDeleted: number;
+  chatMessagesDeleted: number;
   tokensDeleted: number;
 };
 
@@ -59,6 +62,7 @@ export async function runMaintenance(
     tablesDeleted: 0,
     invitesDeleted: 0,
     gamesDeleted: 0,
+    chatMessagesDeleted: 0,
     tokensDeleted: 0,
   };
 
@@ -123,6 +127,20 @@ export async function runMaintenance(
     .where('createdAt', '<=', at(INVITE_RETENTION))
     .get();
   report.invitesDeleted = await deleteAll(db, invites.docs.map((d) => d.ref));
+
+  // Chat : `updatedAt` est la date de fin (dernière écriture du serveur sur
+  // une partie terminée). `chatPurged` évite de relire ces parties ensuite.
+  const endedGames = await db
+    .collection('games')
+    .where('status', 'in', ['finished', 'abandoned'])
+    .where('updatedAt', '<=', at(CHAT_RETENTION))
+    .get();
+  for (const g of endedGames.docs) {
+    if (g.get('chatPurged') === true) continue;
+    const msgs = await g.ref.collection('chat').get();
+    report.chatMessagesDeleted += await deleteAll(db, msgs.docs.map((d) => d.ref));
+    await g.ref.update({ chatPurged: true });
+  }
 
   const oldGames = await db
     .collection('games')
