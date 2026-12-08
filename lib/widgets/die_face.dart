@@ -31,6 +31,7 @@ class DieFace extends StatelessWidget {
     required this.look,
     this.onTap,
     this.size = 62,
+    this.lockedShade = 0,
   });
 
   final int value;
@@ -38,10 +39,23 @@ class DieFace extends StatelessWidget {
   final VoidCallback? onTap;
   final double size;
 
+  /// Rank of the validation that kept this die (only used for [DieLook.locked]).
+  final int lockedShade;
+
   @override
   Widget build(BuildContext context) {
+    final shade = MedColors
+        .keptGreens[lockedShade.clamp(0, MedColors.keptGreens.length - 1)];
     final (bg, border, width) = switch (look) {
-      DieLook.locked => (MedColors.greenLight, MedColors.green, 2.5),
+      DieLook.locked => (
+        shade,
+        HSLColor.fromColor(shade)
+            .withLightness(
+              (HSLColor.fromColor(shade).lightness - 0.18).clamp(0.0, 1.0),
+            )
+            .toColor(),
+        2.5,
+      ),
       DieLook.selected => (MedColors.greenLight, MedColors.green, 2.5),
       DieLook.scoring => (MedColors.scoringBg, MedColors.goldLight, 1.5),
       DieLook.bust => (MedColors.bustDie, MedColors.red, 3.0),

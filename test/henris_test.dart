@@ -1,5 +1,6 @@
 import 'package:farkle/screens/game_screen.dart';
 import 'package:farkle/screens/setup_screen.dart';
+import 'package:farkle/settings/game_timings.dart';
 import 'package:farkle/settings/henris_mode_store.dart';
 import 'package:farkle/widgets/die_face.dart';
 import 'package:farkle_rules/farkle_rules.dart';
@@ -27,7 +28,7 @@ void _bigScreen(WidgetTester tester) {
   addTearDown(tester.view.reset);
 }
 
-/// Partie où Henris joue en premier, avec les délais PAR DÉFAUT (0,9 s).
+/// Partie où Henris joue en premier, avec les délais PAR DÉFAUT.
 Future<void> _pumpBotGame(WidgetTester tester) async {
   _bigScreen(tester);
   _next = 0;
@@ -76,12 +77,30 @@ bool _isHighlighted(WidgetTester tester, String key) => find
     .isNotEmpty;
 
 void main() {
-  testWidgets('A-40 Henris lance ses dés immédiatement, sans attente', (
+  /// Starts the bot's pause, waits it out and shows the roll.
+  Future<void> rolled(WidgetTester tester) async {
+    await tester.pump(); // starts the pause before the roll
+    await tester.pump(henrisRollDelay);
+  }
+
+  testWidgets('A-40 Henris lance ses dés après sa pause de 0,8 s', (
     tester,
   ) async {
     await _pumpBotGame(tester);
-    await tester.pump(); // aucune durée écoulée
+    await rolled(tester);
     expect(_look(tester, 0), DieLook.rolled);
+    await _stop(tester);
+  });
+
+  testWidgets('A-100 Henris attend avant de lancer, puis lance', (
+    tester,
+  ) async {
+    await _pumpBotGame(tester);
+    await tester.pump();
+    await tester.pump(henrisRollDelay - const Duration(milliseconds: 1));
+    expect(_look(tester, 0), DieLook.idle, reason: 'pause : rien lancé');
+    await tester.pump(const Duration(milliseconds: 2));
+    expect(_look(tester, 0), DieLook.rolled, reason: 'pause finie : lancé');
     await _stop(tester);
   });
 
@@ -89,33 +108,33 @@ void main() {
     tester,
   ) async {
     await _pumpBotGame(tester);
-    await tester.pump();
+    await rolled(tester);
     expect(_look(tester, 0), DieLook.rolled, reason: 'dés visibles d’abord');
     await tester.pump();
     expect(_look(tester, 0), DieLook.selected);
     await _stop(tester);
   });
 
-  testWidgets('A-42 la sélection de Henris reste visible 0,9 s', (
+  testWidgets('A-42 la sélection de Henris reste visible 1,5 s', (
     tester,
   ) async {
     await _pumpBotGame(tester);
-    await tester.pump();
+    await rolled(tester);
     await tester.pump(); // sélection affichée
-    await tester.pump(const Duration(milliseconds: 800));
+    await tester.pump(henrisSelectionDelay - const Duration(milliseconds: 100));
     expect(_look(tester, 0), DieLook.selected);
     await tester.pump(const Duration(milliseconds: 99));
-    expect(_look(tester, 0), DieLook.selected, reason: '899 ms : pas validé');
+    expect(_look(tester, 0), DieLook.selected, reason: '1,499 s : pas validé');
     await tester.pump(const Duration(milliseconds: 2));
-    expect(_look(tester, 0), DieLook.locked, reason: '0,9 s : validé');
+    expect(_look(tester, 0), DieLook.locked, reason: '1,5 s : validé');
     await _stop(tester);
   });
 
   testWidgets('A-43 après validation, Henris relance aussitôt', (tester) async {
     await _pumpBotGame(tester);
+    await rolled(tester);
     await tester.pump();
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 900));
+    await tester.pump(henrisSelectionDelay);
     // Le dé gardé est verrouillé et les 5 autres viennent d'être relancés.
     expect(_look(tester, 0), DieLook.locked);
     expect(_look(tester, 1), DieLook.rolled);

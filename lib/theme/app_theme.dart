@@ -12,6 +12,16 @@ abstract final class MedColors {
   static const textMuted = Color(0xFF7A6040); // texte secondaire
   static const goldLight = Color(0xFFD4A837); // or clair (mode didactique)
   static const greenLight = Color(0xFFD4E8C2); // vert clair (dé gardé)
+  /// Kept-dice greens, one per validation rank (lightest first). Past the
+  /// last entry the darkest is reused.
+  static const keptGreens = <Color>[
+    Color(0xFFD4E8C2),
+    Color(0xFFA8D48A),
+    Color(0xFF7BBA58),
+    Color(0xFF4F9A3A),
+    Color(0xFF2F7A28),
+    Color(0xFF1A5A1E),
+  ];
   static const parchmentText = Color(0xFFD4C4A0); // texte clair sur fond foncé
   static const disabled = Color(0xFFBFAA8A); // bouton désactivé, bordures
   static const scoringBg = Color(

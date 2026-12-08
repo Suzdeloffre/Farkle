@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:farkle_rules/farkle_rules.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../settings/game_timings.dart';
 import '../theme/app_theme.dart';
 import '../widgets/dice_board.dart';
 import 'final_results_screen.dart';
@@ -21,8 +22,10 @@ class GameScreen extends StatefulWidget {
     required this.match,
     this.rollDie,
     this.bot,
-    this.bustDelay = const Duration(milliseconds: 1000),
-    this.botSelectionDelay = const Duration(milliseconds: 900),
+    this.bustDelay = bustRedDiceDelay,
+    this.bustMessageDelay = bustMessageDuration,
+    this.botRollDelay = henrisRollDelay,
+    this.botSelectionDelay = henrisSelectionDelay,
   });
 
   final Match match;
@@ -30,12 +33,18 @@ class GameScreen extends StatefulWidget {
   /// Cerveau des joueurs `isBot` ; par défaut, Henris.
   final HenrisBot? bot;
 
-  /// Délai entre l'affichage des dés rouges et le message « Bust ! » (le
-  /// tour passe la moitié de ce délai plus tard : ≈ 1,5 s au total).
+  /// Durée des dés rouges avant le message « Bust ! » (réglage :
+  /// `lib/settings/game_timings.dart`).
   final Duration bustDelay;
 
+  /// Durée du message « Bust ! » avant que le tour passe.
+  final Duration bustMessageDelay;
+
+  /// Pause du bot avant chacun de ses lancers.
+  final Duration botRollDelay;
+
   /// Durée pendant laquelle la sélection du bot reste visible avant qu'il
-  /// valide. Le bot lance ses dés sans attendre.
+  /// valide.
   final Duration botSelectionDelay;
 
   /// Source des dés ; par défaut, un tirage aléatoire.
@@ -45,12 +54,36 @@ class GameScreen extends StatefulWidget {
   State<GameScreen> createState() => _GameScreenState();
 }
 
+/// Rank of the validation that kept each locked die during the current turn
+/// (0 = first). New dice get the next rank; an empty or smaller [locked] set
+/// (new turn, hot dice) restarts from scratch.
+Map<int, int> nextLockedGroups(Map<int, int> previous, Set<int> locked) {
+  if (locked.isEmpty) return const {};
+  final kept = {
+    for (final e in previous.entries)
+      if (locked.contains(e.key)) e.key: e.value,
+  };
+  final added = locked.where((i) => !kept.containsKey(i)).toList();
+  if (added.isEmpty) return kept;
+  if (kept.length < previous.length) {
+    // Some previously locked die disappeared: restart the ranks.
+    return {for (final i in locked) i: 0};
+  }
+  final rank = kept.isEmpty ? 0 : kept.values.reduce(max) + 1;
+  return {...kept, for (final i in added) i: rank};
+}
+
+/// Width from which the game uses the centered, compact layout (web/tablet).
+const double wideLayoutWidth = 700;
+const double gameContentMaxWidth = 560;
+
 class _GameScreenState extends State<GameScreen> {
   static final _rng = Random();
   late final DieRoller _rollDie = widget.rollDie ?? () => _rng.nextInt(6) + 1;
   late Match _match = widget.match;
   TurnState _turn = TurnState.start();
   Set<int> _selected = {};
+  Map<int, int> _lockedGroup = {};
   bool _hotDiceBanner = false;
   late final HenrisBot _bot = widget.bot ?? HenrisBot();
   final Random _quipRandom = Random();
@@ -88,6 +121,7 @@ class _GameScreenState extends State<GameScreen> {
       return;
     }
     setState(() {
+      _lockedGroup = nextLockedGroups(_lockedGroup, {...next.locked});
       _turn = next;
       _selected = {};
       _hotDiceBanner = hotDice && next.phase == TurnPhase.choosing;
@@ -147,7 +181,7 @@ class _GameScreenState extends State<GameScreen> {
     await Future<void>.delayed(widget.bustDelay);
     if (!mounted) return;
     setState(() => _bustMessage = true);
-    await Future<void>.delayed(widget.bustDelay * 0.5);
+    await Future<void>.delayed(widget.bustMessageDelay);
     if (!mounted) return;
     _finishTurn();
   }
@@ -161,8 +195,8 @@ class _GameScreenState extends State<GameScreen> {
     if (mounted && _botTurn && !_match.isOver && !_botRunning) _playBot();
   }
 
-  /// Joue un tour complet : lancer immédiat, sélection visible
-  /// (`botSelectionDelay`), puis validation immédiate.
+  /// Joue un tour complet : pause (`botRollDelay`), lancer, sélection
+  /// visible (`botSelectionDelay`), puis validation.
   Future<void> _playBot() async {
     _botRunning = true;
     try {
@@ -174,6 +208,8 @@ class _GameScreenState extends State<GameScreen> {
         }
         final before = _turn;
         if (_turn.phase == TurnPhase.awaitingRoll) {
+          await Future<void>.delayed(widget.botRollDelay);
+          if (!mounted || !_botTurn) return;
           _roll();
         } else if (_turn.phase == TurnPhase.choosing) {
           final action = _bot.decide(_turn, myTotal: _match.current.total);
@@ -227,6 +263,7 @@ class _GameScreenState extends State<GameScreen> {
     if (!mounted) return;
     setState(() {
       _turn = TurnState.start();
+      _lockedGroup = {};
       _selected = {};
       _hotDiceBanner = false;
       _bustMessage = false;
@@ -285,90 +322,106 @@ class _GameScreenState extends State<GameScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final wide = MediaQuery.sizeOf(context).width >= wideLayoutWidth;
     return Scaffold(
       body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-          child: Column(
-            children: [
-              Expanded(
-                child: ListView(
-                  children: [
-                    const SizedBox(height: 6),
-                    _header(),
-                    const SizedBox(height: 10),
-                    if (_hotDiceBanner) ...[
-                      _banner(
-                        'Les 6 dés ont été mis de côté : 6 nouveaux dés '
-                        'ont été lancés !',
-                      ),
-                      const SizedBox(height: 8),
-                    ],
-                    if (_turn.canRerollAll) ...[
-                      _banner(
-                        'Aucun point sur ce premier lancer : relancez '
-                        'les 6 dés sans pénalité.',
-                      ),
-                      const SizedBox(height: 8),
-                    ],
-                    if (_bustMessage) ...[
-                      const BustMessage(),
-                      const SizedBox(height: 8),
-                    ],
-                    if (_quip != null && _botTurn) ...[
-                      _quipBubble(_quip!),
-                      const SizedBox(height: 8),
-                    ],
-                    Center(
-                      child: Text(
-                        _botTurn ? 'Dés de ${_match.current.name}' : 'Vos dés',
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: MedColors.textMuted,
+        child: Center(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: wide ? gameContentMaxWidth : double.infinity,
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              child: Column(
+                children: [
+                  Expanded(
+                    child: ListView(
+                      children: [
+                        const SizedBox(height: 6),
+                        _header(),
+                        const SizedBox(height: 10),
+                        if (_hotDiceBanner) ...[
+                          _banner(
+                            'Les 6 dés ont été mis de côté : 6 nouveaux dés '
+                            'ont été lancés !',
+                          ),
+                          const SizedBox(height: 8),
+                        ],
+                        if (_turn.canRerollAll) ...[
+                          _banner(
+                            'Aucun point sur ce premier lancer : relancez '
+                            'les 6 dés sans pénalité.',
+                          ),
+                          const SizedBox(height: 8),
+                        ],
+                        if (_bustMessage) ...[
+                          const BustMessage(),
+                          const SizedBox(height: 8),
+                        ],
+                        if (_quip != null && _botTurn) ...[
+                          _quipBubble(_quip!),
+                          const SizedBox(height: 8),
+                        ],
+                        Center(
+                          child: Text(
+                            _botTurn
+                                ? 'Dés de ${_match.current.name}'
+                                : 'Vos dés',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: MedColors.textMuted,
+                            ),
+                          ),
                         ),
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    _diceBoard(),
-                    if (_rolled && _didactic && !_isBust) ...[
-                      const SizedBox(height: 4),
-                      _legend(),
-                      const SizedBox(height: 8),
-                      _combinationsCard(),
-                    ],
-                    if (_rolled && !_didactic && _turn.turnScore > 0) ...[
-                      const SizedBox(height: 8),
-                      Text(
-                        'Accumulé ce tour : ${_turn.turnScore} pts',
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          fontSize: 13,
-                          color: MedColors.green,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-              const SizedBox(height: 8),
-              ..._actions(),
-              TextButton(
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => ScoreTableScreen(
-                      match: _match,
-                      round: _match.round,
-                      midTurn: true,
+                        const SizedBox(height: 6),
+                        _diceBoard(),
+                        if (wide) ...[
+                          const SizedBox(height: 12),
+                          ..._actions(),
+                        ],
+                        if (_rolled && _didactic && !_isBust) ...[
+                          const SizedBox(height: 4),
+                          _legend(),
+                          const SizedBox(height: 8),
+                          _combinationsCard(),
+                        ],
+                        if (_rolled && !_didactic && _turn.turnScore > 0) ...[
+                          const SizedBox(height: 8),
+                          Text(
+                            'Accumulé ce tour : ${_turn.turnScore} pts',
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              fontSize: 13,
+                              color: MedColors.green,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
                   ),
-                ),
-                child: const Text(
-                  'Voir le tableau des scores',
-                  style: TextStyle(color: MedColors.textMuted, fontSize: 13),
-                ),
+                  if (!wide) ...[const SizedBox(height: 8), ..._actions()],
+                  TextButton(
+                    onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => ScoreTableScreen(
+                          match: _match,
+                          round: _match.round,
+                          midTurn: true,
+                        ),
+                      ),
+                    ),
+                    child: const Text(
+                      'Voir le tableau des scores',
+                      style: TextStyle(
+                        color: MedColors.textMuted,
+                        fontSize: 13,
+                      ),
+                    ),
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
       ),
@@ -497,6 +550,7 @@ class _GameScreenState extends State<GameScreen> {
     return DiceBoard(
       dice: _turn.dice,
       locked: _turn.locked,
+      lockedGroup: _lockedGroup,
       selected: _selected,
       scoring: scoring,
       rolled: _rolled,

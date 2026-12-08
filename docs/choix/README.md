@@ -6,7 +6,7 @@ Les spécifications ont été fixées avec l'utilisateur avant de coder (répons
 
 | Sujet | Décision de l'utilisateur | Détail |
 |---|---|---|
-| Bust | ≈ 1,5 s au total : dés rouges 1 s, puis « Bust ! » 0,5 s (avant ≈ 4 s) | `GameScreen` et `OnlineGameScreen` (`bustDelay`), A-12, A-13 |
+| Bust | *(revu le 8 décembre 2026 : 1,5 s + 1,2 s, voir plus bas)* ≈ 1,5 s au total : dés rouges 1 s, puis « Bust ! » 0,5 s (avant ≈ 4 s) | `GameScreen` et `OnlineGameScreen` (`bustDelay`), A-12, A-13 |
 | Chat | Chiffré de bout en bout ; disparaît 5 min après la fin ; ✓ / ✓✓ ; texte + émojis (300 car.) ; pas de push | [chat.md](chat.md) |
 | Notifications | Sur la partie : rien ; ailleurs dans l'appli : bannière ; appli fermée : notification système. Le téléphone utilise la PWA | [notifications.md](notifications.md) |
 | Henris | Lancer immédiat, sélection visible 0,9 s ; fenêtre Strict / Didactique avec le dernier choix mis en avant | [henris.md](henris.md) |
@@ -36,3 +36,12 @@ notifications, Henris, cache et chargement), puis leurs branches ont été relue
 | Les notifications devaient ouvrir un écran et le chat devait s'insérer dans `app.dart` : deux chantiers sur le même fichier. | `appNavigatorKey` posé à l'avance : les notifications n'ont pas eu besoin de modifier `app.dart`. |
 | Le projet n'avait pas de `scripts/tests.sh` (exigé pour tous les projets). | Script ajouté : analyse, tests Flutter, `farkle_rules`, Cloud Functions, `--rules` pour l'émulateur, liste des scénarios manuels. |
 | Les durées du bust étaient vérifiées par A-12 / A-13. | Exigence changée par l'utilisateur : les durées des tests ont été adaptées, les vérifications (ordre dés rouges → message → tour suivant, boutons bloqués) sont inchangées. |
+
+## Ajustements du 8 décembre 2026
+
+| Sujet | Décision | Détail |
+|---|---|---|
+| Rythme | Henris et le bust jugés trop rapides ; délais rassemblés et nommés | `lib/settings/game_timings.dart` : Henris 0,8 s avant chaque lancer + sélection 1,5 s ; bust : dés rouges 1,5 s + « Bust ! » 1,2 s. A-10, A-12, A-42, A-43, A-100 |
+| Dés gardés | Dégradé de vert : une teinte par validation du tour | `DiceBoard.lockedGroup`, palette dans `MedColors`. A-101, A-102 |
+| Plateau | Dés plus grands ; sur le web, boutons rapprochés des dés | A-103, A-104 |
+| Rapports | Les rapports et bilans sont aussi enregistrés dans `docs/rapports/` | un fichier daté par tâche |

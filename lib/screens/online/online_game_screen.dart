@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:farkle_rules/farkle_rules.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../settings/game_timings.dart';
 import '../../chat/chat_panel.dart';
 import '../../chat/chat_scope.dart';
 import '../../chat/chat_service.dart';
@@ -13,7 +14,13 @@ import '../../theme/app_theme.dart';
 import '../../widgets/dice_board.dart';
 import '../../widgets/die_face.dart';
 import '../../widgets/tavern_loader.dart';
-import '../game_screen.dart' show BustMessage, ModeBadge;
+import '../game_screen.dart'
+    show
+        BustMessage,
+        ModeBadge,
+        gameContentMaxWidth,
+        nextLockedGroups,
+        wideLayoutWidth;
 import '../rules_screen.dart';
 
 /// Partie en ligne contre un ami. L'état vient du serveur : l'écran affiche
@@ -24,15 +31,19 @@ class OnlineGameScreen extends StatefulWidget {
     super.key,
     required this.gameId,
     required this.me,
-    this.bustDelay = const Duration(milliseconds: 1000),
+    this.bustDelay = bustRedDiceDelay,
+    this.bustMessageDelay = bustMessageDuration,
   });
 
   final String gameId;
   final String me;
 
-  /// Délai entre les dés rouges et le message « Bust ! » (le message reste
-  /// ensuite affiché la moitié de ce délai : 1 s + 0,5 s ≈ 1,5 s au total).
+  /// Durée des dés rouges avant le message « Bust ! » (réglage :
+  /// `lib/settings/game_timings.dart`).
   final Duration bustDelay;
+
+  /// Durée du message « Bust ! ».
+  final Duration bustMessageDelay;
 
   @override
   State<OnlineGameScreen> createState() => _OnlineGameScreenState();
@@ -50,6 +61,9 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
       .game(widget.gameId);
   Set<int> _selected = {};
   List<int>? _diceSeen;
+
+  /// Rank of the validation that kept each locked die this turn (0 = first).
+  Map<int, int> _lockedGroup = {};
   bool _busy = false;
 
   /// Action en attente du serveur ('roll', 'reroll', 'keep', 'bank').
@@ -360,7 +374,7 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
         if (!mounted) return;
         setState(() => _bustMessage = true);
         _timers.add(
-          Timer(widget.bustDelay * 0.5, () {
+          Timer(widget.bustMessageDelay, () {
             if (mounted) setState(() => _bustEvent = null);
           }),
         );
@@ -501,7 +515,10 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
               _diceSeen = g.turn.dice;
               _selected = {};
             }
-            final body = Padding(
+            _lockedGroup = nextLockedGroups(_lockedGroup, g.turn.locked);
+            final wide = MediaQuery.sizeOf(context).width >= wideLayoutWidth;
+            final showActionsBelowBoard = wide && !g.isOver;
+            Widget body = Padding(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
               child: Column(
                 children: [
@@ -558,6 +575,10 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
                               ),
                           const SizedBox(height: 6),
                           _diceBoard(g),
+                          if (showActionsBelowBoard) ...[
+                            const SizedBox(height: 12),
+                            ..._actions(g),
+                          ],
                           if (_myTurn(g) && _didactic(g) && g.turn.rolled) ...[
                             const SizedBox(height: 8),
                             _combinations(g),
@@ -578,11 +599,23 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
                       ],
                     ),
                   ),
-                  const SizedBox(height: 8),
-                  ..._actions(g),
+                  if (!showActionsBelowBoard) ...[
+                    const SizedBox(height: 8),
+                    ..._actions(g),
+                  ],
                 ],
               ),
             );
+            if (wide) {
+              body = Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    maxWidth: gameContentMaxWidth,
+                  ),
+                  child: body,
+                ),
+              );
+            }
             return Stack(
               children: [
                 Positioned.fill(child: body),
@@ -1019,6 +1052,7 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
     return DiceBoard(
       dice: t.dice,
       locked: t.locked,
+      lockedGroup: _lockedGroup,
       selected: mine ? _selected : liveShown,
       scoring: scoring,
       rolled: t.rolled,
