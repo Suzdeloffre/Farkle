@@ -14,7 +14,13 @@ import '../../theme/app_theme.dart';
 import '../../widgets/dice_board.dart';
 import '../../widgets/die_face.dart';
 import '../../widgets/tavern_loader.dart';
-import '../game_screen.dart' show BustMessage, ModeBadge;
+import '../game_screen.dart'
+    show
+        BustMessage,
+        ModeBadge,
+        gameContentMaxWidth,
+        nextLockedGroups,
+        wideLayoutWidth;
 import '../rules_screen.dart';
 
 /// Partie en ligne contre un ami. L'état vient du serveur : l'écran affiche
@@ -55,6 +61,9 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
       .game(widget.gameId);
   Set<int> _selected = {};
   List<int>? _diceSeen;
+
+  /// Rank of the validation that kept each locked die this turn (0 = first).
+  Map<int, int> _lockedGroup = {};
   bool _busy = false;
 
   /// Action en attente du serveur ('roll', 'reroll', 'keep', 'bank').
@@ -506,7 +515,10 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
               _diceSeen = g.turn.dice;
               _selected = {};
             }
-            final body = Padding(
+            _lockedGroup = nextLockedGroups(_lockedGroup, g.turn.locked);
+            final wide = MediaQuery.sizeOf(context).width >= wideLayoutWidth;
+            final showActionsBelowBoard = wide && !g.isOver;
+            Widget body = Padding(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
               child: Column(
                 children: [
@@ -563,6 +575,10 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
                               ),
                           const SizedBox(height: 6),
                           _diceBoard(g),
+                          if (showActionsBelowBoard) ...[
+                            const SizedBox(height: 12),
+                            ..._actions(g),
+                          ],
                           if (_myTurn(g) && _didactic(g) && g.turn.rolled) ...[
                             const SizedBox(height: 8),
                             _combinations(g),
@@ -583,11 +599,23 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
                       ],
                     ),
                   ),
-                  const SizedBox(height: 8),
-                  ..._actions(g),
+                  if (!showActionsBelowBoard) ...[
+                    const SizedBox(height: 8),
+                    ..._actions(g),
+                  ],
                 ],
               ),
             );
+            if (wide) {
+              body = Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    maxWidth: gameContentMaxWidth,
+                  ),
+                  child: body,
+                ),
+              );
+            }
             return Stack(
               children: [
                 Positioned.fill(child: body),
@@ -1024,6 +1052,7 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
     return DiceBoard(
       dice: t.dice,
       locked: t.locked,
+      lockedGroup: _lockedGroup,
       selected: mine ? _selected : liveShown,
       scoring: scoring,
       rolled: t.rolled,

@@ -16,14 +16,14 @@ Un scénario par exigence. **Auto** : test automatique qui porte l'identifiant d
 | A-07 | Il banque (avec le maximum de points) s'il reste 2 dés ou moins, ou si 3, 4 ou 5 dés restent et que le tour vaut au moins 400, 1 000 ou 2 000 points. | Auto |
 | A-08 | Si banquer le fait gagner, il banque. Premier lancer sans points : relance gratuite. | Auto |
 | A-09 | Folie : une chance sur 4, à chaque occasion où il banquerait avec 2 dés ou moins, de relancer quand même, avec une phrase de bouffon. Simulation : environ 1 folie par partie. | Auto |
-| A-10 | Henris (bot) joue seul son tour. Il lance ses dés dès que c'est son tour et après chaque validation ; sa sélection reste visible 0,9 s avant qu'il valide ou mette en banque. Ses dés ne sont pas touchables. Un bust affiche les dés rouges 1 s, puis « Bust ! » 0,5 s, puis le tour passe. « Jouer contre Henris » nomme le joueur « Vous » et ajoute Henris comme adversaire (après choix du mode, voir A-44 à A-49). | Auto |
+| A-10 | Henris (bot) joue seul son tour. Il marque une pause de 0,8 s avant chaque lancer (début de son tour et après chaque validation) ; sa sélection reste visible 1,5 s avant qu'il valide ou mette en banque. Ses dés ne sont pas touchables. Un bust affiche les dés rouges 1,5 s, puis « Bust ! » 1,2 s, puis le tour passe. Délais réglables dans `lib/settings/game_timings.dart`. « Jouer contre Henris » nomme le joueur « Vous » et ajoute Henris comme adversaire (après choix du mode, voir A-44 à A-49). | Auto |
 
 ## Plateau de dés et bust (local et en ligne)
 
 | Id | Scénario | Vérif. |
 |---|---|---|
 | A-11 | Les dés gardés s'affichent dans une colonne à gauche ; seuls les dés relancés restent au centre. Après des dés chauds, les 6 reviennent au centre. | Auto |
-| A-12 | Bust : les dés s'affichent en rouge, puis après 1 s un message rouge « Bust ! » pendant 0,5 s ; le tour passe ensuite (≈ 1,5 s au total). | Auto |
+| A-12 | Bust : les dés s'affichent en rouge, puis après 1,5 s (`bustRedDiceDelay`) un message rouge « Bust ! » pendant 1,2 s (`bustMessageDuration`) ; le tour passe ensuite (≈ 2,7 s au total). | Auto |
 | A-13 | En ligne, l'adversaire voit le bust de la même façon (dés rouges, puis message). | Auto |
 | A-14 | Pendant l'attente du serveur, les dés roulent à l'écran au lieu de boutons seulement grisés. | Auto |
 
@@ -55,10 +55,10 @@ Un scénario par exigence. **Auto** : test automatique qui porte l'identifiant d
 
 | Id | Scénario | Vérif. |
 |---|---|---|
-| A-40 | Au début de son tour, Henris lance ses dés immédiatement (aucune attente). | Auto (`henris_test.dart`) |
+| A-40 | ~~Au début de son tour, Henris lance ses dés immédiatement.~~ Remplacé par A-100 (8 décembre 2026 : trop rapide). | — |
 | A-41 | Les dés s'affichent (une frame) avant que la sélection de Henris apparaisse. | Auto |
-| A-42 | La sélection de Henris reste visible 0,9 s (délai par défaut), puis il valide. | Auto |
-| A-43 | Après une validation (garde et relance), Henris relance aussitôt. | Auto |
+| A-42 | La sélection de Henris reste visible 1,5 s (`henrisSelectionDelay`, avant 0,9 s), puis il valide. | Auto |
+| A-43 | Après une validation (garde et relance), Henris relance après la pause `henrisRollDelay` (voir A-100). | Auto |
 | A-44 | « Jouer contre Henris » ouvre une fenêtre avec deux gros boutons « Strict » et « Didactique », chacun avec une phrase d'explication. | Auto |
 | A-45 | Choisir « Strict » lance la partie, joueur 1 en mode strict. | Auto |
 | A-46 | Choisir « Didactique » lance la partie, joueur 1 avec l'aide (remplace l'interrupteur du joueur 1). | Auto |
@@ -138,3 +138,17 @@ Un scénario par exigence. **Auto** : test automatique qui porte l'identifiant d
 | A-96 | Règles Realtime Database de la présence : sa propre entrée seulement, heure du serveur, aucun autre champ, lecture d'une partie précise par un joueur connecté. | Auto (émulateur, `firestore-tests/database.rules.test.js`) |
 | A-97 | Deux appareils dans un salon : couper le réseau de l'un, son point passe au gris en quelques secondes. | Manuel |
 | A-94 | Charge : 1, 10 et 50 parties simultanées à l'émulateur terminées sans erreur (`docs/performance.md`). | Manuel (outil `tools/simulation/load_sim.mjs`) |
+
+## Rythme réglable, dés gardés en dégradé, plateau web (8 décembre 2026)
+
+Tous les délais sont dans `lib/settings/game_timings.dart` : `henrisRollDelay`, `henrisSelectionDelay`,
+`bustRedDiceDelay`, `bustMessageDuration`.
+
+| Id | Scénario | Vérif. |
+|---|---|---|
+| A-100 | Henris attend `henrisRollDelay` (0,8 s) avant chaque lancer : aucun dé lancé pendant la pause, lancé après. | Auto |
+| A-101 | Les dés gardés prennent une teinte de vert par validation du tour : clair pour la première, de plus en plus foncé ensuite ; même validation = même teinte ; la colonne les range du plus ancien au plus récent. | Auto (`dice_board_test.dart`) |
+| A-102 | Les écrans (local, Henris compris, et en ligne) donnent au plateau le rang de validation de chaque dé gardé ; remise à zéro à chaque nouveau tour et après des dés chauds. | Auto |
+| A-103 | Les dés sont plus grands (≥ 76 dp au centre sur grand écran), 3 par ligne, sans débordement sur un téléphone de 360 dp. | Auto |
+| A-104 | Version web (grand écran) : la partie est centrée sur une largeur limitée et les boutons d'action sont juste sous les dés (≤ 48 dp) ; l'affichage téléphone ne change pas. | Auto + Manuel (navigateur) |
+

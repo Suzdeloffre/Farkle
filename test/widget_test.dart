@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:farkle/app.dart';
 import 'package:farkle/screens/game_screen.dart';
+import 'package:farkle/settings/game_timings.dart';
 import 'package:farkle/widgets/dice_board.dart';
 import 'package:farkle/widgets/die_face.dart';
 import 'package:farkle_rules/farkle_rules.dart';
@@ -159,7 +160,8 @@ void main() {
     }
     expect(find.text('Bust !'), findsNothing);
 
-    await tester.pump(const Duration(milliseconds: 900));
+    // Les dés restent rouges bustRedDiceDelay (1,5 s) avant le message.
+    await tester.pump(bustRedDiceDelay - const Duration(milliseconds: 100));
     expect(find.text('Bust !'), findsNothing);
 
     // Temps 2 : message rouge, boutons bloqués, le tour n'a pas encore passé.
@@ -174,8 +176,13 @@ void main() {
     );
     expect(bank.onPressed, isNull);
 
+    // Le message dure bustMessageDuration (1,2 s) : encore là juste avant.
+    await tester.pump(bustMessageDuration - const Duration(milliseconds: 200));
+    expect(find.text('Bust !'), findsOneWidget);
+    expect(find.text('Tableau des scores'), findsNothing);
+
     // Temps 3 : le tour passe.
-    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 200));
     await tester.pumpAndSettle();
     expect(find.text('Tableau des scores'), findsOneWidget);
     expect(find.textContaining('BUST', findRichText: true), findsWidgets);
@@ -293,12 +300,14 @@ void main() {
           ]),
           rollDie: dice.roll,
           bot: bot,
+          botRollDelay: const Duration(milliseconds: 10),
           botSelectionDelay: const Duration(milliseconds: 10),
         ),
       ),
     );
     const step = Duration(milliseconds: 10);
-    await tester.pump(); // lancer immédiat : dés affichés, sans attente
+    await tester.pump(); // démarre la pause avant le lancer
+    await tester.pump(step); // lancer : dés affichés
     expect(lookOf(tester, 0), DieLook.rolled);
     expect(
       tester.widget<DieFace>(find.byKey(const ValueKey('die-0'))).onTap,
@@ -359,8 +368,10 @@ void main() {
             ]),
             rollDie: () => rng.nextInt(6) + 1,
             bot: HenrisBot(random: Random(seed)),
+            botRollDelay: const Duration(milliseconds: 10),
             botSelectionDelay: const Duration(milliseconds: 10),
             bustDelay: const Duration(milliseconds: 20),
+            bustMessageDelay: const Duration(milliseconds: 20),
           ),
         ),
       );
@@ -394,20 +405,29 @@ void main() {
           bot: ScriptedBot([
             const BotKeepAndReroll({0}),
           ]),
+          botRollDelay: const Duration(milliseconds: 10),
           botSelectionDelay: const Duration(milliseconds: 10),
           bustDelay: const Duration(milliseconds: 100),
+          bustMessageDelay: const Duration(milliseconds: 60),
         ),
       ),
     );
     const step = Duration(milliseconds: 10);
-    await tester.pump(); // lancer
+    await tester.pump(); // démarre la pause avant le lancer
+    await tester.pump(step); // lancer
     await tester.pump(); // sélection
     await tester.pump(step); // garde et relance : bust
     expect(lookOf(tester, 1), DieLook.bust);
     expect(find.text('Bust !'), findsNothing);
     await tester.pump(const Duration(milliseconds: 100));
     expect(find.text('Bust !'), findsOneWidget);
-    await tester.pump(const Duration(milliseconds: 60));
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(
+      find.text('Tableau des scores'),
+      findsNothing,
+      reason: 'message 60 ms',
+    );
+    await tester.pump(const Duration(milliseconds: 20));
     await tester.pumpAndSettle();
     expect(find.text('Tableau des scores'), findsOneWidget);
   });
@@ -449,5 +469,67 @@ void main() {
     await tester.tap(find.text('Nouvelle partie'));
     await tester.pumpAndSettle();
     expect(find.text('Commencer la partie'), findsOneWidget);
+  });
+
+  testWidgets('A-102 les dés gardés ont le rang de leur validation', (
+    tester,
+  ) async {
+    await startGame(
+      tester,
+      ScriptedDice([1, 2, 3, 4, 6, 6, 5, 2, 3, 4, 6, 1, 3, 3, 4, 6]),
+    );
+    Map<int, int> groups() =>
+        tester.widget<DiceBoard>(find.byType(DiceBoard)).lockedGroup;
+    await tester.tap(find.text('Lancer les dés'));
+    await tester.pump();
+    expect(groups(), isEmpty);
+    await tester.tap(find.byKey(const ValueKey('die-0')));
+    await tester.pump();
+    await tester.tap(find.text('Garder et relancer'));
+    await tester.pump();
+    expect(groups(), {0: 0});
+    // Second roll: die 1 is the 5 (scores), keep it.
+    await tester.tap(find.byKey(const ValueKey('die-1')));
+    await tester.pump();
+    await tester.tap(find.text('Garder et relancer'));
+    await tester.pump();
+    expect(groups(), {0: 0, 1: 1});
+  });
+
+  testWidgets('A-104 grand écran : boutons collés au plateau, largeur bornée', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: GameScreen(
+          match: Match.start(const [
+            PlayerScore(name: 'Alice'),
+            PlayerScore(name: 'Bob'),
+          ]),
+          rollDie: ScriptedDice([1, 2, 3, 4, 6, 6]).roll,
+        ),
+      ),
+    );
+    await tester.tap(find.text('Lancer les dés'));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('die-0')));
+    await tester.pump();
+    final board = tester.getRect(find.byType(DiceBoard));
+    final button = find.ancestor(
+      of: find.text('Garder et relancer'),
+      matching: find.byType(FilledButton),
+    );
+    final buttonRect = tester.getRect(button);
+    expect(buttonRect.top - board.bottom, lessThanOrEqualTo(48));
+    expect(buttonRect.top, greaterThanOrEqualTo(board.bottom));
+    expect(buttonRect.width, lessThanOrEqualTo(600));
+    expect(tester.takeException(), isNull);
+
+    tester.view.physicalSize = const Size(390, 844);
+    await tester.pump();
+    expect(tester.takeException(), isNull);
   });
 }

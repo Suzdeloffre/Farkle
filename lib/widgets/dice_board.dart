@@ -58,8 +58,16 @@ class DiceBoard extends StatelessWidget {
   /// rang 0.
   final Map<int, int> lockedGroup;
 
-  static const _lockedSize = 38.0;
-  static const _sideWidth = _lockedSize + 14;
+  static const _maxSize = 80.0;
+  static const _gap = 10.0; // DieFace padding (2 x 5)
+  static const _lockedRatio = 0.6;
+
+  /// Center die size that fits 3 dice per row plus both side columns.
+  static double dieSizeFor(double width) {
+    // 3 * (c + gap) + 2 * (c * ratio + gap + 4) <= width
+    final c = (width - 3 * _gap - 2 * (_gap + 4)) / (3 + 2 * _lockedRatio);
+    return c.clamp(40.0, _maxSize).floorToDouble();
+  }
 
   DieLook _look(int i) {
     if (!rolled) return DieLook.idle;
@@ -70,7 +78,7 @@ class DiceBoard extends StatelessWidget {
     return DieLook.rolled;
   }
 
-  Widget _die(int i, {double size = 62}) {
+  Widget _die(int i, {required double size}) {
     final isSelected = selected.contains(i);
     final tappable =
         onToggle != null &&
@@ -95,46 +103,61 @@ class DiceBoard extends StatelessWidget {
       value: dice[i],
       look: _look(i),
       size: size,
+      lockedShade: lockedGroup[i] ?? 0,
       onTap: tappable ? () => onToggle!(i) : null,
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final lockedIdx = [
-      for (var i = 0; i < dice.length; i++)
-        if (rolled && locked.contains(i)) i,
-    ];
+    final lockedIdx =
+        [
+          for (var i = 0; i < dice.length; i++)
+            if (rolled && locked.contains(i)) i,
+        ]..sort((a, b) {
+          final r = (lockedGroup[a] ?? 0).compareTo(lockedGroup[b] ?? 0);
+          return r != 0 ? r : a.compareTo(b);
+        });
     final active = [
       for (var i = 0; i < dice.length; i++)
         if (!rolled || !locked.contains(i)) i,
     ];
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        // Colonne des dés gardés (largeur réservée même quand elle est vide).
-        SizedBox(
-          width: _sideWidth,
-          child: Column(
-            key: const ValueKey('locked-column'),
-            children: [for (final i in lockedIdx) _die(i, size: _lockedSize)],
-          ),
-        ),
-        Expanded(
-          child: Center(
-            // 3 dés par ligne : 3 × (62 + 10) = 216 dp.
-            child: SizedBox(
-              width: 216,
-              child: Wrap(
-                key: const ValueKey('center-dice'),
-                alignment: WrapAlignment.center,
-                children: [for (final i in active) _die(i)],
+    return LayoutBuilder(
+      builder: (context, box) {
+        final width = box.hasBoundedWidth ? box.maxWidth : 400.0;
+        final size = dieSizeFor(width);
+        final lockedSize = (size * _lockedRatio).floorToDouble();
+        final sideWidth = lockedSize + _gap + 4;
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // Colonne des dés gardés (largeur réservée même quand elle est vide).
+            SizedBox(
+              width: sideWidth,
+              child: Column(
+                key: const ValueKey('locked-column'),
+                children: [
+                  for (final i in lockedIdx) _die(i, size: lockedSize),
+                ],
               ),
             ),
-          ),
-        ),
-        const SizedBox(width: _sideWidth),
-      ],
+            Expanded(
+              child: Center(
+                // 3 dés par ligne.
+                child: SizedBox(
+                  width: 3 * (size + _gap) + 0.5,
+                  child: Wrap(
+                    key: const ValueKey('center-dice'),
+                    alignment: WrapAlignment.center,
+                    children: [for (final i in active) _die(i, size: size)],
+                  ),
+                ),
+              ),
+            ),
+            SizedBox(width: sideWidth),
+          ],
+        );
+      },
     );
   }
 }

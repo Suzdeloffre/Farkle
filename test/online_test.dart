@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:farkle/settings/game_timings.dart';
 import 'package:farkle/app.dart';
 import 'package:farkle/online/online_service.dart';
 import 'package:farkle/widgets/die_face.dart';
@@ -209,13 +210,16 @@ void main() {
     );
     expect(tester.widget<FilledButton>(bank).onPressed, isNull);
 
-    await tester.pump(const Duration(milliseconds: 900));
+    await tester.pump(bustRedDiceDelay - const Duration(milliseconds: 100));
     expect(find.text('Bust !'), findsNothing);
     await tester.pump(const Duration(milliseconds: 200));
     expect(find.text('Bust !'), findsOneWidget);
     expect(find.text('Bob a fait un bust.'), findsOneWidget);
 
-    await tester.pump(const Duration(milliseconds: 500));
+    // Le message dure bustMessageDuration (1,2 s).
+    await tester.pump(bustMessageDuration - const Duration(milliseconds: 200));
+    expect(find.text('Bust !'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 200));
     await tester.pumpAndSettle();
     expect(find.text('Bust !'), findsNothing);
     expect(tester.widget<FilledButton>(bank).onPressed, isNotNull);
