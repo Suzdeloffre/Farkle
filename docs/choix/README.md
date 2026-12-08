@@ -45,3 +45,4 @@ notifications, Henris, cache et chargement), puis leurs branches ont été relue
 | Dés gardés | Dégradé de vert : une teinte par validation du tour | `DiceBoard.lockedGroup`, palette dans `MedColors`. A-101, A-102 |
 | Plateau | Dés plus grands ; sur le web, boutons rapprochés des dés | A-103, A-104 |
 | Rapports | Les rapports et bilans sont aussi enregistrés dans `docs/rapports/` | un fichier daté par tâche |
+| Historique | Bug : « Impossible de charger l'historique » dès qu'une partie en groupe y figure | [historique.md](historique.md), A-105 |
