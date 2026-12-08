@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_database/firebase_database.dart';
@@ -84,38 +85,28 @@ class FirebaseOnlineService implements OnlineService {
       .map(
         (s) => [
           for (final d in s.docs)
-            HistoryEntry(
-              gameId: d.id,
-              opponentPseudo: d.data()['opponentPseudo'] as String? ?? 'Joueur',
-              won:
-                  d.data()['won'] as bool? ??
-                  ((d.data()['rank'] as num?)?.toInt() == 1),
-              myScore:
-                  (d.data()['myScore'] as num?)?.toInt() ??
-                  ((d.data()['scores'] as Map?)?[_me] as num?)?.toInt() ??
-                  0,
-              opponentScore: (d.data()['opponentScore'] as num?)?.toInt() ?? 0,
-              myDidactic: d['myDidactic'] as bool? ?? true,
-              opponentDidactic: d['opponentDidactic'] as bool? ?? true,
-              abandoned: d['abandoned'] as bool? ?? false,
-              timeout: d.data()['timeout'] as bool? ?? false,
-              finishedAt: (d.data()['finishedAt'] as Timestamp?)?.toDate(),
-              isGroup: d.data()['kind'] == 'group',
-              rank: (d.data()['rank'] as num?)?.toInt(),
-              scores: {
-                for (final e in (d.data()['scores'] as Map? ?? {}).entries)
-                  e.key as String: (e.value as num).toInt(),
-              },
-              pseudos: {
-                for (final e in (d.data()['pseudos'] as Map? ?? {}).entries)
-                  e.key as String: (e.value as String?) ?? 'Joueur',
-              },
-              removed: List<String>.from(
-                d.data()['removed'] as List? ?? const [],
-              ),
-            ),
+            ?_historyEntry(d),
         ],
       );
+
+  /// Reads one history document. Only `d.data()` is used: `d['field']`
+  /// throws when the field is missing (group games have no
+  /// `opponentDidactic`), which used to break the whole history. An
+  /// unreadable entry is skipped instead of hiding the others.
+  HistoryEntry? _historyEntry(QueryDocumentSnapshot<Map<String, dynamic>> d) {
+    try {
+      final data = d.data();
+      return HistoryEntry.fromData(
+        d.id,
+        data,
+        me: _me,
+        finishedAt: (data['finishedAt'] as Timestamp?)?.toDate(),
+      );
+    } catch (e) {
+      debugPrint('Historique : entrée ${d.id} illisible ($e)');
+      return null;
+    }
+  }
 
   Future<void> _play(String gameId, Map<String, Object> move) async {
     try {

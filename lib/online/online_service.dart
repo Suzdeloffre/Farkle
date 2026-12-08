@@ -208,6 +208,42 @@ class HistoryEntry {
     this.removed = const [],
   });
 
+  /// Builds an entry from a `users/{uid}/history/{gameId}` document. Every
+  /// field is optional: a duel stores `opponent*` fields, a group game stores
+  /// `rank`, `scores` and `pseudos` instead.
+  factory HistoryEntry.fromData(
+    String gameId,
+    Map<String, dynamic> data, {
+    required String me,
+    DateTime? finishedAt,
+  }) {
+    final rank = (data['rank'] as num?)?.toInt();
+    final scores = <String, int>{
+      for (final e in (data['scores'] as Map? ?? const {}).entries)
+        e.key as String: (e.value as num).toInt(),
+    };
+    return HistoryEntry(
+      gameId: gameId,
+      opponentPseudo: data['opponentPseudo'] as String? ?? 'Joueur',
+      won: data['won'] as bool? ?? rank == 1,
+      myScore: (data['myScore'] as num?)?.toInt() ?? scores[me] ?? 0,
+      opponentScore: (data['opponentScore'] as num?)?.toInt() ?? 0,
+      myDidactic: data['myDidactic'] as bool? ?? true,
+      opponentDidactic: data['opponentDidactic'] as bool? ?? true,
+      abandoned: data['abandoned'] as bool? ?? false,
+      timeout: data['timeout'] as bool? ?? false,
+      finishedAt: finishedAt,
+      isGroup: data['kind'] == 'group',
+      rank: rank,
+      scores: scores,
+      pseudos: {
+        for (final e in (data['pseudos'] as Map? ?? const {}).entries)
+          e.key as String: (e.value as String?) ?? 'Joueur',
+      },
+      removed: List<String>.from(data['removed'] as List? ?? const []),
+    );
+  }
+
   /// Partie en groupe : rang, scores et pseudos de tous les joueurs.
   final bool isGroup;
   final int? rank;

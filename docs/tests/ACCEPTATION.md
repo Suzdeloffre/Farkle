@@ -152,3 +152,8 @@ Tous les délais sont dans `lib/settings/game_timings.dart` : `henrisRollDelay`,
 | A-103 | Les dés sont plus grands (≥ 76 dp au centre sur grand écran), 3 par ligne, sans débordement sur un téléphone de 360 dp. | Auto |
 | A-104 | Version web (grand écran) : la partie est centrée sur une largeur limitée et les boutons d'action sont juste sous les dés (≤ 48 dp) ; l'affichage téléphone ne change pas. | Auto + Manuel (navigateur) |
 
+## Historique
+
+| Id | Scénario | Vérif. |
+|---|---|---|
+| A-105 | L'historique s'affiche même avec des parties en groupe (entrées sans champs de duel) ; une entrée illisible est ignorée sans masquer les autres (`docs/choix/historique.md`). | Auto (`test/history_test.dart`) + Manuel (compte ayant joué en groupe) |
