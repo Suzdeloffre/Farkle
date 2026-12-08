@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:farkle_rules/farkle_rules.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../settings/game_timings.dart';
 import '../../chat/chat_panel.dart';
 import '../../chat/chat_scope.dart';
 import '../../chat/chat_service.dart';
@@ -24,15 +25,19 @@ class OnlineGameScreen extends StatefulWidget {
     super.key,
     required this.gameId,
     required this.me,
-    this.bustDelay = const Duration(milliseconds: 1000),
+    this.bustDelay = bustRedDiceDelay,
+    this.bustMessageDelay = bustMessageDuration,
   });
 
   final String gameId;
   final String me;
 
-  /// Délai entre les dés rouges et le message « Bust ! » (le message reste
-  /// ensuite affiché la moitié de ce délai : 1 s + 0,5 s ≈ 1,5 s au total).
+  /// Durée des dés rouges avant le message « Bust ! » (réglage :
+  /// `lib/settings/game_timings.dart`).
   final Duration bustDelay;
+
+  /// Durée du message « Bust ! ».
+  final Duration bustMessageDelay;
 
   @override
   State<OnlineGameScreen> createState() => _OnlineGameScreenState();
@@ -360,7 +365,7 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
         if (!mounted) return;
         setState(() => _bustMessage = true);
         _timers.add(
-          Timer(widget.bustDelay * 0.5, () {
+          Timer(widget.bustMessageDelay, () {
             if (mounted) setState(() => _bustEvent = null);
           }),
         );

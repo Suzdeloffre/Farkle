@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:farkle_rules/farkle_rules.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../settings/game_timings.dart';
 import '../theme/app_theme.dart';
 import '../widgets/dice_board.dart';
 import 'final_results_screen.dart';
@@ -21,8 +22,10 @@ class GameScreen extends StatefulWidget {
     required this.match,
     this.rollDie,
     this.bot,
-    this.bustDelay = const Duration(milliseconds: 1000),
-    this.botSelectionDelay = const Duration(milliseconds: 900),
+    this.bustDelay = bustRedDiceDelay,
+    this.bustMessageDelay = bustMessageDuration,
+    this.botRollDelay = henrisRollDelay,
+    this.botSelectionDelay = henrisSelectionDelay,
   });
 
   final Match match;
@@ -30,12 +33,18 @@ class GameScreen extends StatefulWidget {
   /// Cerveau des joueurs `isBot` ; par défaut, Henris.
   final HenrisBot? bot;
 
-  /// Délai entre l'affichage des dés rouges et le message « Bust ! » (le
-  /// tour passe la moitié de ce délai plus tard : ≈ 1,5 s au total).
+  /// Durée des dés rouges avant le message « Bust ! » (réglage :
+  /// `lib/settings/game_timings.dart`).
   final Duration bustDelay;
 
+  /// Durée du message « Bust ! » avant que le tour passe.
+  final Duration bustMessageDelay;
+
+  /// Pause du bot avant chacun de ses lancers.
+  final Duration botRollDelay;
+
   /// Durée pendant laquelle la sélection du bot reste visible avant qu'il
-  /// valide. Le bot lance ses dés sans attendre.
+  /// valide.
   final Duration botSelectionDelay;
 
   /// Source des dés ; par défaut, un tirage aléatoire.
@@ -147,7 +156,7 @@ class _GameScreenState extends State<GameScreen> {
     await Future<void>.delayed(widget.bustDelay);
     if (!mounted) return;
     setState(() => _bustMessage = true);
-    await Future<void>.delayed(widget.bustDelay * 0.5);
+    await Future<void>.delayed(widget.bustMessageDelay);
     if (!mounted) return;
     _finishTurn();
   }
@@ -161,8 +170,8 @@ class _GameScreenState extends State<GameScreen> {
     if (mounted && _botTurn && !_match.isOver && !_botRunning) _playBot();
   }
 
-  /// Joue un tour complet : lancer immédiat, sélection visible
-  /// (`botSelectionDelay`), puis validation immédiate.
+  /// Joue un tour complet : pause (`botRollDelay`), lancer, sélection
+  /// visible (`botSelectionDelay`), puis validation.
   Future<void> _playBot() async {
     _botRunning = true;
     try {
@@ -174,6 +183,8 @@ class _GameScreenState extends State<GameScreen> {
         }
         final before = _turn;
         if (_turn.phase == TurnPhase.awaitingRoll) {
+          await Future<void>.delayed(widget.botRollDelay);
+          if (!mounted || !_botTurn) return;
           _roll();
         } else if (_turn.phase == TurnPhase.choosing) {
           final action = _bot.decide(_turn, myTotal: _match.current.total);

@@ -23,6 +23,7 @@ class DiceBoard extends StatelessWidget {
     this.onToggle,
     this.bust = false,
     this.rolling = false,
+    this.lockedGroup = const {},
   });
 
   final List<int> dice;
@@ -50,6 +51,12 @@ class DiceBoard extends StatelessWidget {
 
   /// Les dés en jeu « roulent » (attente de la réponse du serveur).
   final bool rolling;
+
+  /// Pour chaque dé gardé (indice), le rang de la validation qui l'a mis de
+  /// côté dans le tour : 0 = première validation, 1 = deuxième… Sert au
+  /// dégradé de vert des dés gardés. Un dé gardé absent de la table prend le
+  /// rang 0.
+  final Map<int, int> lockedGroup;
 
   static const _lockedSize = 38.0;
   static const _sideWidth = _lockedSize + 14;
