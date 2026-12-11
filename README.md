@@ -188,4 +188,4 @@ JAVA_HOME=/opt/android-studio/jbr firebase emulators:exec --only firestore --pro
 
 ---
 
-Projet présenté sur mon portfolio : https://suzdeloffre.github.io/portfolio-BUT3/
+Projet présenté sur mon portfolio : https://suzdeloffre.github.io/portfolio/
