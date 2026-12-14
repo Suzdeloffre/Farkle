@@ -19,9 +19,11 @@ import '../game_screen.dart'
         BustMessage,
         ModeBadge,
         gameContentMaxWidth,
+        headerButtonStyle,
         nextLockedGroups,
         wideLayoutWidth;
 import '../rules_screen.dart';
+import '../score_table_screen.dart';
 
 /// Partie en ligne contre un ami. L'état vient du serveur : l'écran affiche
 /// la partie en direct et envoie les choix du joueur. En mode strict, rien
@@ -86,6 +88,9 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
   OnlineService? _presenceService;
   LiveSelection? _live;
   Set<String> _seen = {};
+
+  /// True once the presence of the other players is known.
+  bool _presenceKnown = false;
   bool _setupDone = false;
   bool _presenceStarted = false;
   bool _claiming = false;
@@ -98,6 +103,9 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
   ChatMessage? _toast;
   Timer? _toastTimer;
   bool _chatOpen = false;
+
+  /// Lines shown under the messages (end of game: who is still there).
+  final ValueNotifier<List<String>> _chatNotices = ValueNotifier(const []);
 
   /// Unread messages from other players.
   int get _unread => _chatMessages.value
@@ -144,6 +152,7 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
       isScrollControlled: true,
       builder: (_) => ChatPanel(
         messages: _chatMessages,
+        notices: _chatNotices,
         me: widget.me,
         others: [
           for (final p in g.players)
@@ -279,7 +288,12 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
     _presenceSub = service.presence(table: false, id: widget.gameId).listen((
       m,
     ) {
-      if (mounted) setState(() => _seen = m);
+      if (mounted) {
+        setState(() {
+          _seen = m;
+          _presenceKnown = true;
+        });
+      }
     }, onError: (Object _) {});
   }
 
@@ -354,6 +368,7 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
     _chatSub?.cancel();
     _toastTimer?.cancel();
     _chatMessages.dispose();
+    _chatNotices.dispose();
     super.dispose();
   }
 
@@ -501,7 +516,15 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
             WidgetsBinding.instance.addPostFrameCallback((_) {
               if (mounted) _startChat(g);
             });
-            if (g.isGroup && !g.isOver) _startPresence();
+            // Presence: green dots of a group, and "who left" in the chat
+            // once the game is over (duels too).
+            _startPresence();
+            final notices = _noticesFor(g);
+            if (!_sameStrings(notices, _chatNotices.value)) {
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (mounted) _chatNotices.value = notices;
+              });
+            }
             if (g.askHostRemove == null) _askShownFor = null;
             if (g.askHostRemove case final uid?
                 when g.host == widget.me && _askShownFor != uid && !g.isOver) {
@@ -628,6 +651,54 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
     );
   }
 
+  /// End of game: tells, under the chat, whether each other player is still
+  /// on the game screen (and so will see new messages).
+  List<String> _noticesFor(OnlineGame g) {
+    if (!g.isOver || !_presenceKnown) return const [];
+    return [
+      for (final p in g.players)
+        if (p != widget.me && !g.removed.contains(p))
+          _seen.contains(p)
+              ? '${_name(g, p)} est encore sur la partie.'
+              : '${_name(g, p)} a quitté la partie : vos nouveaux messages '
+                    'risquent de ne pas être lus.',
+    ];
+  }
+
+  static bool _sameStrings(List<String> a, List<String> b) =>
+      a.length == b.length &&
+      [for (var i = 0; i < a.length; i++) a[i] == b[i]].every((x) => x);
+
+  void _openScores(OnlineGame g) => Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      builder: (_) => ScoreTableScreen(
+        round: g.round,
+        log: g.log,
+        nameOf: (uid) => _name(g, uid),
+        players: [
+          for (final p in g.players)
+            ScoreBoardRow(
+              name: _name(g, p),
+              total: g.scores[p] ?? 0,
+              didactic: g.didactic[p] ?? true,
+              removed: g.removed.contains(p),
+              history: g.turns[p] ?? const [],
+            ),
+        ],
+      ),
+    ),
+  );
+
+  Widget _scoresButton(OnlineGame g) => TextButton(
+    key: const ValueKey('scores-button'),
+    style: headerButtonStyle,
+    onPressed: () => _openScores(g),
+    child: const Text(
+      'Scores',
+      style: TextStyle(fontSize: 12, color: MedColors.parchmentText),
+    ),
+  );
+
   static bool _sameDice(List<int> a, List<int> b) {
     if (a.length != b.length) return false;
     for (var i = 0; i < a.length; i++) {
@@ -698,7 +769,9 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
                   ),
                 ),
                 const Spacer(),
+                _scoresButton(g),
                 TextButton(
+                  style: headerButtonStyle,
                   onPressed: () => RulesScreen.open(context),
                   child: const Text(
                     'Règles',
@@ -710,6 +783,7 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
                 ),
                 if (!g.isOver)
                   TextButton(
+                    style: headerButtonStyle,
                     onPressed: _busy ? null : () => _confirmAbandon(g),
                     child: const Text(
                       'Abandonner',
@@ -780,11 +854,13 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
                 color: MedColors.dark,
               ),
             ),
-            if (e.type == 'bust' && e.dice != null)
+            // Only the dice of the losing throw (all 6 on old games).
+            if (e.type == 'bust' && (e.rolled ?? e.dice) != null)
               Wrap(
+                key: const ValueKey('bust-dice'),
                 alignment: WrapAlignment.center,
                 children: [
-                  for (final v in e.dice!)
+                  for (final v in (e.rolled ?? e.dice)!)
                     DieFace(value: v, look: DieLook.rolled, size: 30),
                 ],
               ),
@@ -919,7 +995,9 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
                   ),
                 ),
                 const Spacer(),
+                _scoresButton(g),
                 TextButton(
+                  style: headerButtonStyle,
                   onPressed: () => RulesScreen.open(context),
                   child: const Text(
                     'Règles',
@@ -931,6 +1009,7 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
                 ),
                 if (!g.isOver && !g.removed.contains(widget.me))
                   TextButton(
+                    style: headerButtonStyle,
                     onPressed: _busy ? null : () => _confirmAbandon(g),
                     child: const Text(
                       'Quitter',

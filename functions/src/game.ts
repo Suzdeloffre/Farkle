@@ -13,6 +13,21 @@ import {
 
 export type Phase = 'awaitingRoll' | 'choosing';
 
+/** One roll of a turn: the dice rolled (only those) and the values set aside after it. */
+export type TurnStep = { dice: number[]; kept: number[] };
+
+/** One finished turn, kept for the score table. */
+export type TurnLogEntry = {
+  by: string;
+  round: number;
+  points: number;
+  outcome: 'banked' | 'bust' | 'timeout';
+  steps: TurnStep[];
+};
+
+/** Number of finished turns kept in `GameState.log`. */
+export const MAX_LOG_ENTRIES = 30;
+
 export type Turn = {
   dice: number[];
   /** Indices des dés mis de côté lors des lancers précédents du tour. */
@@ -20,11 +35,13 @@ export type Turn = {
   turnScore: number;
   phase: Phase;
   isFirstRoll: boolean;
+  /** Rolls of the current turn (absent in old games = empty). */
+  steps?: TurnStep[];
 };
 
 /** Dernier événement marquant, pour l'affichage chez les deux joueurs. */
 export type GameEvent =
-  | { type: 'bust'; by: string; dice: number[] }
+  | { type: 'bust'; by: string; dice: number[]; rolled: number[] }
   | { type: 'banked'; by: string; points: number }
   | { type: 'hotDice'; by: string }
   | { type: 'won'; by: string; points: number }
@@ -66,6 +83,8 @@ export type GameState = {
   status: 'active' | 'finished' | 'abandoned';
   winner: string | null;
   lastEvent: GameEvent | null;
+  /** Finished turns, most recent last (at most MAX_LOG_ENTRIES). Absent in old games. */
+  log?: TurnLogEntry[];
 };
 
 export type Move =
@@ -99,6 +118,7 @@ export function freshTurn(): Turn {
     turnScore: 0,
     phase: 'awaitingRoll',
     isFirstRoll: true,
+    steps: [],
   };
 }
 
@@ -137,6 +157,7 @@ export function newGame(
     status: 'active',
     winner: null,
     lastEvent: null,
+    log: [],
   };
 }
 
@@ -263,13 +284,36 @@ function passTurn(
   };
 }
 
+/** Appends the finished turn of the current player to the log (capped). */
+function withLog(
+  g: GameState,
+  points: number,
+  outcome: TurnLogEntry['outcome'],
+  steps: TurnStep[],
+): GameState {
+  const entry: TurnLogEntry = { by: g.current, round: g.round, points, outcome, steps };
+  return { ...g, log: [...(g.log ?? []), entry].slice(-MAX_LOG_ENTRIES) };
+}
+
+/** Copy of the steps with the last one's `kept` filled in. */
+function closeLastStep(steps: TurnStep[], keptValues: number[]): TurnStep[] {
+  if (steps.length === 0) return steps;
+  return [...steps.slice(0, -1), { ...steps[steps.length - 1], kept: keptValues }];
+}
+
 /** Fin du tour du joueur courant : points enregistrés, victoire ou suite. */
-function endTurn(g: GameState, points: number, event: GameEvent): GameState {
+function endTurn(
+  g: GameState,
+  points: number,
+  event: GameEvent,
+  steps: TurnStep[],
+  outcome: 'banked' | 'bust',
+): GameState {
   const me = g.current;
   const total = g.scores[me] + points;
   const scores = { ...g.scores, [me]: total };
   const turns = { ...g.turns, [me]: [...g.turns[me], points] };
-  const scored = { ...g, scores, turns };
+  const scored = withLog({ ...g, scores, turns }, points, outcome, steps);
   if (!isGroup(g)) {
     if (total >= TARGET_SCORE) {
       return {
@@ -312,14 +356,25 @@ export function applyMove(
   switch (move.type) {
     case 'roll': {
       if (t.phase !== 'awaitingRoll') throw new MoveError('wrong-phase');
+      const dice = rollAll(roll);
       return {
         ...g,
-        turn: { ...t, dice: rollAll(roll), phase: 'choosing', isFirstRoll: true },
+        turn: {
+          ...t,
+          dice,
+          phase: 'choosing',
+          isFirstRoll: true,
+          steps: [...(t.steps ?? []), { dice: [...dice], kept: [] }],
+        },
       };
     }
     case 'rerollAll': {
       if (!canRerollAll(t)) throw new MoveError('wrong-phase');
-      return { ...g, turn: { ...t, dice: rollAll(roll) } };
+      const dice = rollAll(roll);
+      return {
+        ...g,
+        turn: { ...t, dice, steps: [...(t.steps ?? []), { dice: [...dice], kept: [] }] },
+      };
     }
     case 'keepAndReroll': {
       if (t.phase !== 'choosing') throw new MoveError('wrong-phase');
@@ -329,8 +384,12 @@ export function applyMove(
       if (hotDice) locked = [];
       const dice = t.dice.map((v, i) => (locked.includes(i) ? v : roll()));
       const rolled = dice.filter((_, i) => !locked.includes(i));
+      const steps = [
+        ...closeLastStep(t.steps ?? [], move.selection.map((i) => t.dice[i])),
+        { dice: rolled, kept: [] as number[] },
+      ];
       if (!hasScoringDie(rolled)) {
-        return endTurn(g, 0, { type: 'bust', by: uid, dice });
+        return endTurn(g, 0, { type: 'bust', by: uid, dice, rolled }, steps, 'bust');
       }
       return {
         ...g,
@@ -340,6 +399,7 @@ export function applyMove(
           turnScore: t.turnScore + gained,
           phase: 'choosing',
           isFirstRoll: false,
+          steps,
         },
         lastEvent: hotDice ? { type: 'hotDice', by: uid } : g.lastEvent,
       };
@@ -350,7 +410,8 @@ export function applyMove(
         move.selection.length === 0 ? 0 : scoreSelection(t, move.selection);
       const total = t.turnScore + gained;
       if (total <= 0) throw new MoveError('nothing-to-bank');
-      return endTurn(g, total, { type: 'banked', by: uid, points: total });
+      const steps = closeLastStep(t.steps ?? [], move.selection.map((i) => t.dice[i]));
+      return endTurn(g, total, { type: 'banked', by: uid, points: total }, steps, 'banked');
     }
   }
 }
@@ -437,7 +498,8 @@ export function applyTimeout(g: GameState): GameState {
   const late = g.current;
   if (!isGroup(g)) return forfeit(g, late, 'timeout');
   const turns = { ...g.turns, [late]: [...g.turns[late], 0] };
-  const next = passTurn({ ...g, turns }, { type: 'turnTimeout', by: late });
+  const logged = withLog({ ...g, turns }, 0, 'timeout', g.turn.steps ?? []);
+  const next = passTurn(logged, { type: 'turnTimeout', by: late });
   return next.status === 'active' ? { ...next, askHostRemove: late } : next;
 }
 

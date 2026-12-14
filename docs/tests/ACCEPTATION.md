@@ -157,3 +157,15 @@ Tous les délais sont dans `lib/settings/game_timings.dart` : `henrisRollDelay`,
 | Id | Scénario | Vérif. |
 |---|---|---|
 | A-105 | L'historique s'affiche même avec des parties en groupe (entrées sans champs de duel) ; une entrée illisible est ignorée sans masquer les autres (`docs/choix/historique.md`). | Auto (`test/history_test.dart`) + Manuel (compte ayant joué en groupe) |
+
+## Chat, Henris, chargement, bust et tableau des scores (14 décembre 2026)
+
+| Id | Scénario | Vérif. |
+|---|---|---|
+| A-106 | Partie en ligne terminée : en bas du chat, une ligne indique pour chaque autre joueur s'il est encore sur la partie ou s'il l'a quittée (messages risquant de ne pas être lus) ; rien pendant la partie. | Auto (`chat_test.dart`) + Manuel (deux appareils) |
+| A-107 | Après l'envoi d'un message (bouton ou touche « envoyer »), le curseur reste dans le champ du chat. | Auto + Manuel (clavier du téléphone) |
+| A-108 | Henris prend ses dés un par un (`henrisPickDelay`, 0,45 s entre deux dés), puis garde la sélection visible avant de valider. | Auto |
+| A-109 | Chargement : une seule animation au démarrage web (le splash HTML reste jusqu'à ce que l'appli soit prête) ; plusieurs messages de taverne au hasard, changés toutes les ~3,5 s. | Auto (`loader_test.dart`) + Manuel (navigateur) |
+| A-110 | Encart du bust (en ligne) : seulement les dés relancés au lancer perdant (les 6 après des dés chauds ; les 6 dés pour une ancienne partie). | Auto (`online_test.dart`, `functions`) |
+| A-111 | Jeu local : plus de tableau des scores entre les tours ; un bandeau rappelle le tour précédent ; bouton « Scores » à côté de « Règles » (local et en ligne). | Auto |
+| A-112 | Tableau des scores : totaux, puis le détail des 12 derniers tours (chaque lancer, dés gardés et leurs points, relance gratuite, bust, délai) ; en ligne, le serveur garde les 30 derniers tours (`log`). | Auto (`widget_test.dart`, `online_test.dart`, `functions`) + Manuel (après déploiement des fonctions) |

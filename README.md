@@ -45,6 +45,10 @@ Jeu de dés inspiré de *Kingdom Come: Deliverance II*, en cours de refonte en *
 | Moins de requêtes (cache web, flux partagés, présence 60 s), écran de chargement « taverne » | ✅ Fait |
 | Fenêtre « Nouveautés » à chaque nouvelle version (1.01) | ✅ Fait |
 | Présence des joueurs dans Realtime Database (plus de signal périodique) | ✅ Fait |
+| Bouton « Scores » (local et en ligne) avec le détail des derniers tours ; plus de tableau entre les tours en local | ✅ Fait (1.02) |
+| Henris choisit ses dés un par un ; encart du bust réduit aux dés relancés | ✅ Fait (1.02) |
+| Chat : départ de l'autre joueur signalé en fin de partie, curseur gardé après l'envoi | ✅ Fait (1.02), à tester à plusieurs |
+| Un seul écran de chargement web, messages de taverne au hasard | ✅ Fait (1.02) |
 
 ## Structure
 
@@ -72,6 +76,8 @@ Plusieurs joueurs (2 à 10) jouent à tour de rôle sur le même appareil. Avant
 
 - **Aide didactique** : les dés qui peuvent marquer sont mis en évidence, et les combinaisons et points sont calculés.
 - **Mode strict** : aucune aide. Tous les dés sont sélectionnables, mais une sélection interdite est refusée avec un simple « Sélection invalide ».
+
+Le jeu enchaîne les tours sans écran intermédiaire (un bandeau rappelle le tour précédent). Le bouton **Scores**, à côté de « Règles », ouvre les totaux et le détail des 12 derniers tours : chaque lancer, les dés gardés et leurs points, relance gratuite ou bust.
 
 ## Henris le fou du roi
 
@@ -115,7 +121,10 @@ Pourquoi une chance sur 4 : une partie à 4 000 points ne dure qu'environ 6 tour
 - Les règles Dart et TypeScript sont vérifiées avec les mêmes cas de test (`packages/farkle_rules/test/vectors.json`).
 - Chacun joue dans son mode (aide didactique ou strict), affiché à l'adversaire. En mode strict, un coup refusé par le serveur s'affiche sans explication.
 - Notification au joueur dont c'est le tour, et en fin de partie. Abandon possible à tout moment.
-- **Historique** : pour chaque partie, victoire ou défaite, points des deux joueurs et modes. Le détail des tours n'est pas conservé.
+- **Tableau des scores** (bouton « Scores ») : le serveur garde le détail des 30 derniers tours de la partie (champ `log` : lancers, dés gardés, points), pour voir ce qu'a fait l'autre joueur pendant son absence.
+- **Bust** : l'encart montre seulement les dés relancés au lancer perdant (champ `rolled` de l'événement).
+- **Chat** : en fin de partie, une ligne indique si chaque autre joueur est encore sur la partie (présence Realtime Database) ou l'a quittée.
+- **Historique** : pour chaque partie, victoire ou défaite, points des deux joueurs et modes. Le détail des tours n'est pas conservé après la partie.
 - **Délai de 24 h par tour** : rappel au bout de 20 h, puis forfait (l'adversaire gagne, c'est noté dans l'historique). Une tâche planifiée vérifie toutes les 5 minutes (elle sert aussi de filet de sécurité pour le délai de 3 min des parties en groupe).
 - **Nettoyage automatique** : invitations de plus d'un jour, parties terminées depuis 7 jours (l'historique reste), jetons de notification inutilisés depuis 60 jours. La suppression d'un compte abandonne ses parties en cours.
 - Limite connue : le mode strict engage le joueur, mais ne peut pas être imposé techniquement (les dés sont visibles, une appli modifiée pourrait calculer l'aide).

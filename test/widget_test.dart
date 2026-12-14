@@ -98,12 +98,9 @@ void main() {
 
     await tester.tap(find.text('Banquer  (+100 pts)'));
     await tester.pumpAndSettle();
-    expect(find.text('Tableau des scores'), findsOneWidget);
-    expect(find.text('Après le tour 1'), findsOneWidget);
-    expect(find.text('100'), findsOneWidget);
-
-    await tester.tap(find.text('Tour suivant'));
-    await tester.pumpAndSettle();
+    // A-111 : plus de tableau entre les tours, le tour passe directement.
+    expect(find.text('Tableau des scores'), findsNothing);
+    expect(find.text('Alice a mis 100 points en banque.'), findsOneWidget);
     expect(find.text('Bob'), findsOneWidget);
   });
 
@@ -184,8 +181,8 @@ void main() {
     // Temps 3 : le tour passe.
     await tester.pump(const Duration(milliseconds: 200));
     await tester.pumpAndSettle();
-    expect(find.text('Tableau des scores'), findsOneWidget);
-    expect(find.textContaining('BUST', findRichText: true), findsWidgets);
+    expect(find.byKey(const ValueKey('last-turn')), findsOneWidget);
+    expect(find.textContaining('a fait un bust'), findsOneWidget);
   });
 
   testWidgets('A-11 dés gardés dans la colonne de gauche', (tester) async {
@@ -280,6 +277,70 @@ void main() {
     expect(tester.getSize(find.byType(DiceBoard)).width, 360);
   });
 
+  testWidgets('A-111 A-112 bouton Scores : détail des tours, pas de tableau '
+      'entre les tours', (tester) async {
+    await startGame(tester, ScriptedDice([1, 5, 5, 2, 3, 4, 5, 5, 2, 3, 4]));
+    await tester.tap(find.text('Lancer les dés'));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('die-0')));
+    await tester.pump();
+    await tester.tap(find.text('Garder et relancer'));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('die-1')));
+    await tester.tap(find.byKey(const ValueKey('die-2')));
+    await tester.pump();
+    await tester.tap(find.text('Banquer  (+200 pts)'));
+    await tester.pumpAndSettle();
+    expect(find.text('Tableau des scores'), findsNothing);
+    expect(find.text('Bob'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('scores-button')));
+    await tester.pumpAndSettle();
+    expect(find.text('Tableau des scores'), findsOneWidget);
+    expect(find.text('Tour 1 · Alice'), findsOneWidget);
+    expect(find.text('+200 pts'), findsOneWidget);
+    expect(find.text('+100'), findsNWidgets(2));
+    await tester.tap(find.text('Retour à la partie'));
+    await tester.pumpAndSettle();
+    expect(find.text('Lancer les dés'), findsOneWidget);
+  });
+
+  testWidgets('A-108 Henris prend ses dés un par un', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 2.5;
+    addTearDown(tester.view.reset);
+    final dice = ScriptedDice([1, 5, 5, 2, 3, 4]);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: GameScreen(
+          match: Match.start(const [
+            PlayerScore(name: 'Henris', isBot: true, didactic: false),
+            PlayerScore(name: 'Alice'),
+          ]),
+          rollDie: dice.roll,
+          bot: ScriptedBot([
+            const BotBank({0, 1, 2}),
+          ]),
+          botRollDelay: const Duration(milliseconds: 10),
+          botSelectionDelay: const Duration(milliseconds: 10),
+          botPickDelay: const Duration(milliseconds: 100),
+        ),
+      ),
+    );
+    await tester.pump(); // pause avant le lancer
+    await tester.pump(const Duration(milliseconds: 10)); // lancer
+    await tester.pump(); // premier dé choisi
+    expect(lookOf(tester, 0), DieLook.selected);
+    expect(lookOf(tester, 1), DieLook.rolled);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(lookOf(tester, 1), DieLook.selected);
+    expect(lookOf(tester, 2), DieLook.rolled);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(lookOf(tester, 2), DieLook.selected);
+    await tester.pumpAndSettle();
+    expect(find.text('Henris a mis 200 points en banque.'), findsOneWidget);
+  });
+
   testWidgets('A-10 Henris joue seul un tour, puis c’est au joueur', (
     tester,
   ) async {
@@ -331,11 +392,7 @@ void main() {
     expect(lookOf(tester, 1), DieLook.selected);
     await tester.pump(step); // banque
     await tester.pumpAndSettle();
-    expect(find.text('Tableau des scores'), findsOneWidget);
-    expect(find.text('150'), findsOneWidget);
-
-    await tester.tap(find.text('Tour suivant'));
-    await tester.pumpAndSettle();
+    expect(find.text('Henris a mis 150 points en banque.'), findsOneWidget);
     expect(find.text('Alice'), findsOneWidget);
     expect(
       tester
@@ -370,6 +427,7 @@ void main() {
             bot: HenrisBot(random: Random(seed)),
             botRollDelay: const Duration(milliseconds: 10),
             botSelectionDelay: const Duration(milliseconds: 10),
+            botPickDelay: const Duration(milliseconds: 10),
             bustDelay: const Duration(milliseconds: 20),
             bustMessageDelay: const Duration(milliseconds: 20),
           ),
@@ -378,7 +436,7 @@ void main() {
       var done = false;
       for (var i = 0; i < 400 && !done; i++) {
         await tester.pump(const Duration(milliseconds: 10));
-        done = find.text('Tableau des scores').evaluate().isNotEmpty;
+        done = find.byKey(const ValueKey('last-turn')).evaluate().isNotEmpty;
       }
       expect(done, isTrue, reason: 'graine $seed : le tour de Henris finit');
       expect(tester.takeException(), isNull);
@@ -423,13 +481,13 @@ void main() {
     expect(find.text('Bust !'), findsOneWidget);
     await tester.pump(const Duration(milliseconds: 50));
     expect(
-      find.text('Tableau des scores'),
+      find.byKey(const ValueKey('last-turn')),
       findsNothing,
       reason: 'message 60 ms',
     );
     await tester.pump(const Duration(milliseconds: 20));
     await tester.pumpAndSettle();
-    expect(find.text('Tableau des scores'), findsOneWidget);
+    expect(find.text('Henris a fait un bust.'), findsOneWidget);
   });
 
   testWidgets('A-10 « Jouer contre Henris » : joueur nommé, Henris adverse', (
@@ -454,7 +512,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Vous'), findsOneWidget);
     expect(find.text('Lancer les dés'), findsOneWidget);
-    await tester.tap(find.text('Voir le tableau des scores'));
+    await tester.tap(find.byKey(const ValueKey('scores-button')));
     await tester.pumpAndSettle();
     expect(find.text(henrisName), findsOneWidget);
   });

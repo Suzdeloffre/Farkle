@@ -8,6 +8,7 @@ import {
   MoveError,
   applyMove,
   canRerollAll,
+  MAX_LOG_ENTRIES,
   forfeit,
   newGame,
   parseMove,
@@ -65,7 +66,7 @@ describe('partie en ligne', () => {
     assert.equal(g.scores.alice, 0);
     assert.deepEqual(g.turns.alice, [0]);
     assert.equal(g.current, 'bob');
-    assert.deepEqual(g.lastEvent, { type: 'bust', by: 'alice', dice: [1, 2, 3, 4, 6, 2] });
+    assert.deepEqual(g.lastEvent, { type: 'bust', by: 'alice', dice: [1, 2, 3, 4, 6, 2], rolled: [2, 3, 4, 6, 2] });
   });
 
   test('le tour de table avance quand celui qui a commencé rejoue', () => {
@@ -142,5 +143,138 @@ describe('partie en ligne', () => {
     assert.equal(g.scores.alice, 2050);
     const h = applyMove(start(), 'alice', { type: 'roll' }, scripted([2, 3, 4, 5, 6, 6]));
     fails(() => applyMove(h, 'alice', { type: 'bank', selection: [0, 1, 2, 3, 4, 5] }, scripted([])), 'invalid-selection');
+  });
+});
+
+describe('A-110 : dés relancés lors d’un bust', () => {
+  const start = () => newGame(['alice', 'bob'], 'alice');
+
+  test('A-110 rolled ne contient que les dés relancés', () => {
+    let g = applyMove(start(), 'alice', { type: 'roll' }, scripted([1, 2, 3, 4, 6, 6]));
+    g = applyMove(g, 'alice', { type: 'keepAndReroll', selection: [0] }, scripted([2, 3, 4, 6, 2]));
+    assert.deepEqual(g.lastEvent, {
+      type: 'bust',
+      by: 'alice',
+      dice: [1, 2, 3, 4, 6, 2],
+      rolled: [2, 3, 4, 6, 2],
+    });
+  });
+
+  test('A-110 après dés chauds, rolled contient les 6 dés', () => {
+    let g = applyMove(start(), 'alice', { type: 'roll' }, scripted([1, 1, 1, 5, 5, 5]));
+    g = applyMove(g, 'alice', { type: 'keepAndReroll', selection: [0, 1, 2, 3, 4, 5] }, scripted([2, 3, 4, 6, 2, 3]));
+    assert.equal(g.lastEvent?.type, 'bust');
+    assert.deepEqual(g.lastEvent, {
+      type: 'bust',
+      by: 'alice',
+      dice: [2, 3, 4, 6, 2, 3],
+      rolled: [2, 3, 4, 6, 2, 3],
+    });
+  });
+});
+
+describe('A-112 : journal des tours', () => {
+  const start = () => newGame(['alice', 'bob'], 'alice');
+
+  test('A-112 tour mis en banque : étapes et kept', () => {
+    let g = applyMove(start(), 'alice', { type: 'roll' }, scripted([1, 2, 3, 4, 6, 6]));
+    g = applyMove(g, 'alice', { type: 'keepAndReroll', selection: [0] }, scripted([5, 2, 3, 4, 6]));
+    g = applyMove(g, 'alice', { type: 'bank', selection: [1] }, scripted([]));
+    assert.deepEqual(g.log, [
+      {
+        by: 'alice',
+        round: 1,
+        points: 150,
+        outcome: 'banked',
+        steps: [
+          { dice: [1, 2, 3, 4, 6, 6], kept: [1] },
+          { dice: [5, 2, 3, 4, 6], kept: [5] },
+        ],
+      },
+    ]);
+    assert.deepEqual(g.turn.steps, []);
+  });
+
+  test('A-112 bust : dernière étape = lancer perdant, kept vide', () => {
+    let g = applyMove(start(), 'alice', { type: 'roll' }, scripted([1, 2, 3, 4, 6, 6]));
+    g = applyMove(g, 'alice', { type: 'keepAndReroll', selection: [0] }, scripted([2, 3, 4, 6, 2]));
+    assert.deepEqual(g.log, [
+      {
+        by: 'alice',
+        round: 1,
+        points: 0,
+        outcome: 'bust',
+        steps: [
+          { dice: [1, 2, 3, 4, 6, 6], kept: [1] },
+          { dice: [2, 3, 4, 6, 2], kept: [] },
+        ],
+      },
+    ]);
+  });
+
+  test('A-112 relance gratuite : kept vide sur le lancer relancé', () => {
+    let g = applyMove(start(), 'alice', { type: 'roll' }, scripted([2, 2, 3, 3, 4, 6]));
+    g = applyMove(g, 'alice', { type: 'rerollAll' }, scripted([1, 2, 3, 4, 6, 6]));
+    g = applyMove(g, 'alice', { type: 'bank', selection: [0] }, scripted([]));
+    assert.deepEqual(g.log?.[0].steps, [
+      { dice: [2, 2, 3, 3, 4, 6], kept: [] },
+      { dice: [1, 2, 3, 4, 6, 6], kept: [1] },
+    ]);
+    assert.equal(g.log?.[0].points, 100);
+  });
+
+  test('A-112 dés chauds : le lancer suivant a les 6 dés', () => {
+    let g = applyMove(start(), 'alice', { type: 'roll' }, scripted([1, 1, 1, 5, 5, 5]));
+    g = applyMove(g, 'alice', { type: 'keepAndReroll', selection: [0, 1, 2, 3, 4, 5] }, scripted([1, 2, 3, 4, 6, 6]));
+    g = applyMove(g, 'alice', { type: 'bank', selection: [0] }, scripted([]));
+    assert.deepEqual(g.log?.[0].steps, [
+      { dice: [1, 1, 1, 5, 5, 5], kept: [1, 1, 1, 5, 5, 5] },
+      { dice: [1, 2, 3, 4, 6, 6], kept: [1] },
+    ]);
+  });
+
+  test('A-112 le tour de table est celui du tour joué', () => {
+    let g = applyMove(start(), 'alice', { type: 'roll' }, scripted([1, 2, 3, 4, 6, 6]));
+    g = applyMove(g, 'alice', { type: 'bank', selection: [0] }, scripted([]));
+    g = applyMove(g, 'bob', { type: 'roll' }, scripted([1, 2, 3, 4, 6, 6]));
+    g = applyMove(g, 'bob', { type: 'bank', selection: [0] }, scripted([]));
+    g = applyMove(g, 'alice', { type: 'roll' }, scripted([1, 2, 3, 4, 6, 6]));
+    g = applyMove(g, 'alice', { type: 'bank', selection: [0] }, scripted([]));
+    assert.deepEqual(g.log?.map((e) => [e.by, e.round]), [['alice', 1], ['bob', 1], ['alice', 2]]);
+  });
+
+  test('A-112 victoire : entrée banked ajoutée', () => {
+    const g0: GameState = { ...start(), scores: { alice: 3500, bob: 0 } };
+    let g = applyMove(g0, 'alice', { type: 'roll' }, scripted([5, 5, 5, 2, 3, 4]));
+    g = applyMove(g, 'alice', { type: 'bank', selection: [0, 1, 2] }, scripted([]));
+    assert.equal(g.status, 'finished');
+    assert.equal(g.log?.length, 1);
+    assert.equal(g.log?.[0].outcome, 'banked');
+    assert.equal(g.log?.[0].points, 500);
+  });
+
+  test('A-112 plafond de 30 entrées, les plus récentes gardées', () => {
+    let g = start();
+    for (let i = 0; i < MAX_LOG_ENTRIES + 5; i++) {
+      const me = g.current;
+      g = applyMove(g, me, { type: 'roll' }, scripted([1, 2, 3, 4, 6, 6]));
+      g = applyMove(g, me, { type: 'bank', selection: [0] }, scripted([]));
+      if (g.status !== 'active') break;
+    }
+    assert.equal(g.status, 'active');
+    assert.equal(g.log?.length, MAX_LOG_ENTRIES);
+    assert.equal(g.log?.[MAX_LOG_ENTRIES - 1].round, Math.ceil((MAX_LOG_ENTRIES + 5) / 2));
+  });
+
+  test('A-112 partie ancienne sans steps ni log : continue de marcher', () => {
+    const old = start() as GameState;
+    delete old.log;
+    delete old.turn.steps;
+    let g = applyMove(old, 'alice', { type: 'roll' }, scripted([1, 2, 3, 4, 6, 6]));
+    g = applyMove(g, 'alice', { type: 'keepAndReroll', selection: [0] }, scripted([5, 2, 3, 4, 6]));
+    g = applyMove(g, 'alice', { type: 'bank', selection: [1] }, scripted([]));
+    assert.equal(g.scores.alice, 150);
+    assert.equal(g.log?.length, 1);
+    assert.deepEqual(g.log?.[0].steps.map((s) => s.kept), [[1], [5]]);
   });
 });

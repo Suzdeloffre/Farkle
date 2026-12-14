@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:farkle_rules/farkle_rules.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../online/turn_log.dart';
 import '../settings/game_timings.dart';
 import '../theme/app_theme.dart';
 import '../widgets/dice_board.dart';
@@ -26,6 +27,7 @@ class GameScreen extends StatefulWidget {
     this.bustMessageDelay = bustMessageDuration,
     this.botRollDelay = henrisRollDelay,
     this.botSelectionDelay = henrisSelectionDelay,
+    this.botPickDelay = henrisPickDelay,
   });
 
   final Match match;
@@ -46,6 +48,9 @@ class GameScreen extends StatefulWidget {
   /// Durée pendant laquelle la sélection du bot reste visible avant qu'il
   /// valide.
   final Duration botSelectionDelay;
+
+  /// Pause entre deux dés choisis par le bot (il les prend un par un).
+  final Duration botPickDelay;
 
   /// Source des dés ; par défaut, un tirage aléatoire.
   final DieRoller? rollDie;
@@ -73,6 +78,14 @@ Map<int, int> nextLockedGroups(Map<int, int> previous, Set<int> locked) {
   return {...kept, for (final i in added) i: rank};
 }
 
+/// Compact style of the header buttons (Scores, Règles, Quitter), so that
+/// they fit on a 360 dp phone.
+final ButtonStyle headerButtonStyle = TextButton.styleFrom(
+  padding: const EdgeInsets.symmetric(horizontal: 6),
+  minimumSize: const Size(0, 40),
+  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+);
+
 /// Width from which the game uses the centered, compact layout (web/tablet).
 const double wideLayoutWidth = 700;
 const double gameContentMaxWidth = 560;
@@ -92,6 +105,13 @@ class _GameScreenState extends State<GameScreen> {
   bool _bustMessage = false;
   bool _botRunning = false;
   String? _quip;
+
+  /// Throws of the current turn, and the finished turns (score board).
+  List<TurnStep> _steps = [];
+  final List<TurnLogEntry> _log = [];
+
+  /// Result of the previous turn, shown until the next roll.
+  String? _lastTurnText;
 
   bool get _isBust => _turn.phase == TurnPhase.busted;
   bool get _botTurn => _match.current.isBot;
@@ -120,7 +140,9 @@ class _GameScreenState extends State<GameScreen> {
       _refuse(e.violation);
       return;
     }
+    _recordStep(_turn, next);
     setState(() {
+      if (next.phase == TurnPhase.choosing) _lastTurnText = null;
       _lockedGroup = nextLockedGroups(_lockedGroup, {...next.locked});
       _turn = next;
       _selected = {};
@@ -134,6 +156,30 @@ class _GameScreenState extends State<GameScreen> {
       case TurnPhase.awaitingRoll || TurnPhase.choosing:
         break;
     }
+  }
+
+  /// Keeps the detail of the turn for the score board: the selection kept
+  /// from the last throw (valid, since the action succeeded), then the new throw.
+  void _recordStep(TurnState before, TurnState next) {
+    final steps = [..._steps];
+    if (steps.isNotEmpty && _selected.isNotEmpty) {
+      steps.last = steps.last.withKept([
+        for (final i in _selected) before.dice[i],
+      ]);
+    }
+    if (next.phase == TurnPhase.choosing || next.phase == TurnPhase.busted) {
+      if (!identical(next.dice, before.dice)) {
+        steps.add(
+          TurnStep(
+            dice: [
+              for (var i = 0; i < numDice; i++)
+                if (!next.locked.contains(i)) next.dice[i],
+            ],
+          ),
+        );
+      }
+    }
+    _steps = steps;
   }
 
   void _refuse(RuleViolation violation) {
@@ -190,6 +236,20 @@ class _GameScreenState extends State<GameScreen> {
 
   Future<void> _botPause() => Future<void>.delayed(widget.botSelectionDelay);
 
+  /// Le bot prend ses dés un par un, pour qu'on voie chaque choix.
+  /// Faux si l'écran a été fermé entre-temps.
+  Future<bool> _botPick(Set<int> selection) async {
+    final order = selection.toList()..sort();
+    for (final (n, i) in order.indexed) {
+      if (n > 0) {
+        await Future<void>.delayed(widget.botPickDelay);
+        if (!mounted) return false;
+      }
+      setState(() => _selected = {..._selected, i});
+    }
+    return mounted;
+  }
+
   /// Lance le tour du bot si c'est à lui de jouer (sans effet sinon).
   void _maybeStartBot() {
     if (mounted && _botTurn && !_match.isOver && !_botRunning) _playBot();
@@ -217,20 +277,18 @@ class _GameScreenState extends State<GameScreen> {
             case BotRerollAll():
               _rerollAll();
             case BotKeepAndReroll(:final selection, :final folly):
-              setState(() {
-                _selected = {...selection};
-                _quip = folly
+              setState(
+                () => _quip = folly
                     ? henrisQuips[_quipRandom.nextInt(henrisQuips.length)]
-                    : null;
-              });
+                    : null,
+              );
+              if (!await _botPick(selection)) return;
               await _botPause();
               if (!mounted) return;
               _keepAndReroll();
             case BotBank(:final selection):
-              setState(() {
-                _selected = {...selection};
-                _quip = null;
-              });
+              setState(() => _quip = null);
+              if (!await _botPick(selection)) return;
               await _botPause();
               if (!mounted) return;
               _bank();
@@ -247,21 +305,29 @@ class _GameScreenState extends State<GameScreen> {
     }
   }
 
-  Future<void> _finishTurn() async {
-    final round = _match.round;
+  void _finishTurn() {
+    final player = _match.current;
+    final banked = _turn.phase == TurnPhase.banked;
+    _log.add(
+      TurnLogEntry(
+        by: player.name,
+        round: _match.round,
+        points: banked ? _turn.turnScore : 0,
+        outcome: banked ? TurnOutcome.banked : TurnOutcome.bust,
+        steps: _steps,
+      ),
+    );
     final match = _match.endTurn(_turn);
     if (match.isOver) {
       _goToResults(match);
       return;
     }
-    setState(() => _match = match);
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => ScoreTableScreen(match: match, round: round),
-      ),
-    );
-    if (!mounted) return;
     setState(() {
+      _match = match;
+      _lastTurnText = banked
+          ? '${player.name} a mis ${_turn.turnScore} points en banque.'
+          : '${player.name} a fait un bust.';
+      _steps = [];
       _turn = TurnState.start();
       _lockedGroup = {};
       _selected = {};
@@ -340,6 +406,25 @@ class _GameScreenState extends State<GameScreen> {
                         const SizedBox(height: 6),
                         _header(),
                         const SizedBox(height: 10),
+                        if (_lastTurnText case final text?) ...[
+                          Card(
+                            key: const ValueKey('last-turn'),
+                            color: MedColors.greenLight,
+                            child: Padding(
+                              padding: const EdgeInsets.all(10),
+                              child: Text(
+                                text,
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                  color: MedColors.dark,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                        ],
                         if (_hotDiceBanner) ...[
                           _banner(
                             'Les 6 dés ont été mis de côté : 6 nouveaux dés '
@@ -400,25 +485,11 @@ class _GameScreenState extends State<GameScreen> {
                       ],
                     ),
                   ),
-                  if (!wide) ...[const SizedBox(height: 8), ..._actions()],
-                  TextButton(
-                    onPressed: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => ScoreTableScreen(
-                          match: _match,
-                          round: _match.round,
-                          midTurn: true,
-                        ),
-                      ),
-                    ),
-                    child: const Text(
-                      'Voir le tableau des scores',
-                      style: TextStyle(
-                        color: MedColors.textMuted,
-                        fontSize: 13,
-                      ),
-                    ),
-                  ),
+                  if (!wide) ...[
+                    const SizedBox(height: 8),
+                    ..._actions(),
+                    const SizedBox(height: 8),
+                  ],
                 ],
               ),
             ),
@@ -473,6 +544,27 @@ class _GameScreenState extends State<GameScreen> {
                   ),
                 ),
                 TextButton(
+                  style: headerButtonStyle,
+                  key: const ValueKey('scores-button'),
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => ScoreTableScreen(
+                        players: ScoreTableScreen.rowsOf(_match),
+                        round: _match.round,
+                        log: _log,
+                      ),
+                    ),
+                  ),
+                  child: const Text(
+                    'Scores',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: MedColors.parchmentText,
+                    ),
+                  ),
+                ),
+                TextButton(
+                  style: headerButtonStyle,
                   onPressed: () => RulesScreen.open(context),
                   child: const Text(
                     'Règles',
@@ -483,6 +575,7 @@ class _GameScreenState extends State<GameScreen> {
                   ),
                 ),
                 TextButton(
+                  style: headerButtonStyle,
                   onPressed: _confirmQuit,
                   child: const Text(
                     'Quitter',

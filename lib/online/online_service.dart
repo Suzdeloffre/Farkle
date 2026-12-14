@@ -4,6 +4,10 @@ library;
 
 import 'package:farkle_rules/farkle_rules.dart';
 
+import 'turn_log.dart';
+
+export 'turn_log.dart';
+
 enum OnlinePhase { awaitingRoll, choosing }
 
 class OnlineTurn {
@@ -40,11 +44,15 @@ class GameEventInfo {
     required this.by,
     this.points,
     this.dice,
+    this.rolled,
   });
   final String type;
   final String by;
   final int? points;
   final List<int>? dice;
+
+  /// Bust: values of the dice rolled by the losing throw (null on old games).
+  final List<int>? rolled;
 }
 
 enum OnlineStatus { active, finished, abandoned }
@@ -71,7 +79,11 @@ class OnlineGame {
     this.turnLimitSec = 86400,
     this.finalRoundBy,
     this.askHostRemove,
+    this.log = const [],
   });
+
+  /// Finished turns, oldest first (empty before the server kept them).
+  final List<TurnLogEntry> log;
 
   /// Délai d'un duel (24 h) ; un groupe a 3 min (voir [turnLimitSec]).
   static const turnLimit = Duration(hours: 24);
@@ -166,6 +178,10 @@ class OnlineGame {
           ? null
           : (d['finalRound'] as Map)['by'] as String?,
       askHostRemove: d['askHostRemove'] as String?,
+      log: [
+        for (final raw in (d['log'] as List? ?? const []))
+          ?TurnLogEntry.tryParse(raw),
+      ],
       lastEvent: e == null
           ? null
           : GameEventInfo(
@@ -173,6 +189,7 @@ class OnlineGame {
               by: e['by'] as String,
               points: (e['points'] as num?)?.toInt(),
               dice: e['dice'] == null ? null : ints(e['dice']),
+              rolled: e['rolled'] == null ? null : ints(e['rolled']),
             ),
     );
   }

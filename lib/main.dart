@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:material_ui/material_ui.dart';
@@ -11,6 +12,7 @@ import 'security/app_check.dart';
 import 'social/firebase_social_service.dart';
 import 'theme/app_theme.dart';
 import 'whats_new/whats_new.dart';
+import 'widgets/splash.dart';
 import 'widgets/tavern_loader.dart';
 
 void main() {
@@ -18,7 +20,10 @@ void main() {
   runApp(const _Boot());
 }
 
-/// Shows the tavern loader while Firebase starts, then the app.
+/// Starts Firebase, then shows the app.
+///
+/// While loading: on the web the HTML splash stays up (plain parchment
+/// behind it); on Android the Flutter tavern loader is shown.
 class _Boot extends StatefulWidget {
   const _Boot();
 
@@ -57,16 +62,18 @@ class _BootState extends State<_Boot> {
       future: _app,
       builder: (context, snap) {
         final app = snap.data;
-        if (app != null) return app;
+        if (app != null) return _HideSplash(child: app);
         if (snap.hasError) {
-          return MaterialApp(
-            title: 'Farkle',
-            debugShowCheckedModeBanner: false,
-            theme: buildAppTheme(),
-            home: const Scaffold(
-              body: Center(
-                child: Text(
-                  'Impossible de démarrer l’appli. Rechargez la page.',
+          return _HideSplash(
+            child: MaterialApp(
+              title: 'Farkle',
+              debugShowCheckedModeBanner: false,
+              theme: buildAppTheme(),
+              home: const Scaffold(
+                body: Center(
+                  child: Text(
+                    'Impossible de démarrer l’appli. Rechargez la page.',
+                  ),
                 ),
               ),
             ),
@@ -76,9 +83,30 @@ class _BootState extends State<_Boot> {
           title: 'Farkle',
           debugShowCheckedModeBanner: false,
           theme: buildAppTheme(),
-          home: const Scaffold(body: TavernLoader()),
+          home: Scaffold(body: kIsWeb ? null : const TavernLoader()),
         );
       },
     );
   }
+}
+
+/// Hides the HTML splash after the first frame of [child].
+class _HideSplash extends StatefulWidget {
+  const _HideSplash({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_HideSplash> createState() => _HideSplashState();
+}
+
+class _HideSplashState extends State<_HideSplash> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => hideSplash());
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
