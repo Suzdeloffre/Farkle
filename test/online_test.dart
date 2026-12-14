@@ -64,6 +64,24 @@ Future<FakeOnlineService> openWithGame(
   return online;
 }
 
+const Map<String, dynamic> _rawGame = {
+  'players': ['a', 'bob'],
+  'pseudos': {'a': 'A', 'bob': 'Bob'},
+  'didactic': {'a': true, 'bob': false},
+  'scores': {'a': 0, 'bob': 0},
+  'turns': {'a': <int>[], 'bob': <int>[]},
+  'current': 'a',
+  'round': 1,
+  'turn': {
+    'dice': [1, 1, 1, 1, 1, 1],
+    'locked': <int>[],
+    'turnScore': 0,
+    'phase': 'awaitingRoll',
+    'isFirstRoll': true,
+  },
+  'status': 'active',
+};
+
 DieLook lookOf(WidgetTester tester, int i) =>
     tester.widget<DieFace>(find.byKey(ValueKey('die-$i'))).look;
 
@@ -239,6 +257,97 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Bust !'), findsNothing);
     expect(lookOf(tester, 0), DieLook.scoring);
+  });
+
+  testWidgets('A-110 encart du bust : seulement les dés relancés', (
+    tester,
+  ) async {
+    await openWithGame(
+      tester,
+      (me) => withEvent(
+        sampleGame(me: me),
+        const GameEventInfo(
+          type: 'bust',
+          by: 'bob',
+          dice: [1, 5, 5, 3, 4, 6],
+          rolled: [3, 4, 6],
+        ),
+      ),
+    );
+    await tester.tap(find.text('Contre Bob'));
+    await tester.pumpAndSettle();
+    final shown = find.descendant(
+      of: find.byKey(const ValueKey('bust-dice')),
+      matching: find.byType(DieFace),
+    );
+    expect(shown, findsNWidgets(3));
+    expect(
+      [for (final e in shown.evaluate()) (e.widget as DieFace).value],
+      [3, 4, 6],
+    );
+  });
+
+  testWidgets('A-112 bouton Scores : détail des derniers tours de l’autre', (
+    tester,
+  ) async {
+    await openWithGame(tester, (me) {
+      final g = sampleGame(me: me);
+      return OnlineGame(
+        id: g.id,
+        players: g.players,
+        pseudos: g.pseudos,
+        didactic: g.didactic,
+        scores: g.scores,
+        turns: g.turns,
+        current: g.current,
+        round: g.round,
+        turn: g.turn,
+        status: g.status,
+        lastEvent: g.lastEvent,
+        log: [
+          TurnLogEntry.tryParse({
+            'by': 'bob',
+            'round': 1,
+            'points': 450,
+            'outcome': 'banked',
+            'steps': [
+              {
+                'dice': [1, 1, 1, 2, 3, 4],
+                'kept': [1, 1, 1],
+              },
+              {
+                'dice': [5, 2, 3],
+                'kept': [5],
+              },
+            ],
+          })!,
+        ],
+      );
+    });
+    await tester.tap(find.text('Contre Bob'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('scores-button')));
+    await tester.pumpAndSettle();
+    expect(find.text('Tableau des scores'), findsOneWidget);
+    expect(find.text('Tour 1 · Bob'), findsOneWidget);
+    expect(find.text('+450 pts'), findsOneWidget);
+    expect(find.text('+300'), findsOneWidget);
+    expect(find.text('+50'), findsOneWidget);
+    await tester.tap(find.text('Retour à la partie'));
+    await tester.pumpAndSettle();
+    expect(find.text('À vous de jouer'), findsOneWidget);
+  });
+
+  test('A-112 journal du serveur : entrée illisible ignorée', () {
+    final g = OnlineGame.fromMap('g1', {
+      ..._rawGame,
+      'log': [
+        {'by': 'bob', 'round': 1, 'points': 0, 'outcome': 'bust', 'steps': []},
+        'abîmé',
+      ],
+    });
+    expect(g.log.single.outcome, TurnOutcome.bust);
+    expect(OnlineGame.fromMap('g1', _rawGame).log, isEmpty);
   });
 
   testWidgets('A-14 les dés roulent pendant l’attente du serveur', (

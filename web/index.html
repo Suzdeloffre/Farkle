@@ -23,13 +23,15 @@
   <style>
     /* Fond parchemin pendant le chargement. */
     body { margin: 0; background: #F2E8D5; }
-    /* Écran de chargement : dé qui roule + message, jusqu'au 1er rendu Flutter. */
+    /* Écran de chargement : dé qui roule + message, jusqu'à ce que l'appli soit prête. */
     #splash {
       position: fixed; inset: 0; z-index: 10; background: #F2E8D5;
       display: flex; flex-direction: column; align-items: center;
       justify-content: center; padding: 24px; box-sizing: border-box;
       transition: opacity .3s ease;
     }
+    #splash p { transition: opacity .3s ease; }
+    #splash p.fade { opacity: 0; }
     #splash.done { opacity: 0; pointer-events: none; }
     #splash .stage { height: 130px; display: flex; align-items: flex-end; }
     #splash .die {
@@ -41,7 +43,6 @@
       position: absolute; width: 13px; height: 13px; border-radius: 50%;
       background: #3B2A1A;
     }
-    #splash 
     #splash p {
       margin: 20px 0 0; max-width: 420px; text-align: center; color: #3B2A1A;
       font: 16px/1.4 Roboto, 'Helvetica Neue', Arial, sans-serif;
@@ -55,6 +56,7 @@
     }
     @media (prefers-reduced-motion: reduce) {
       #splash .die { animation: none; }
+      #splash p { transition: none; }
     }
   </style>
 
@@ -109,16 +111,50 @@
         <span class="pip" style="right:10px;bottom:10px"></span>
       </div>
     </div>
-    <p>Vous entrez dans une taverne, mais un gros barbu vous empêche d'accéder aux tables de jeu, patientez…</p>
+    <p id="splash-msg">Vous entrez dans une taverne, mais un gros barbu vous empêche d'accéder aux tables de jeu, patientez…</p>
   </div>
   <script>
-    // Retire l'écran de chargement HTML au premier rendu de Flutter.
-    window.addEventListener('flutter-first-frame', function () {
-      var el = document.getElementById('splash');
-      if (!el) return;
-      el.classList.add('done');
-      setTimeout(function () { el.remove(); }, 400);
-    });
+    // Messages de chargement (même liste que tavernMessages, lib/widgets/tavern_loader.dart).
+    (function () {
+      var msgs = [
+        "Vous entrez dans une taverne, mais un gros barbu vous empêche d'accéder aux tables de jeu, patientez…",
+        'Le tavernier astique une chope en vous fixant du coin de l’œil…',
+        'On cherche une chaise qui ne grince pas, patientez…',
+        'Le ménestrel accorde son luth, juste une minute…',
+        'Un nain triche déjà aux dés dans le coin, on s’en occupe…',
+        'La soupe du jour sent étrangement le dragon, ne posez pas de questions…',
+        'On souffle sur les dés pour la chance, ça prend un instant…',
+        'Le videur consulte sa liste d’invités, il lit lentement…',
+        'On rallume les chandelles et on chasse les rats, presque fini…',
+        'Un barde raconte sa vie à votre place, ça devrait bientôt finir…',
+        'Le gobelet de dés est introuvable, on fouille derrière le comptoir…'
+      ];
+      var el = document.getElementById('splash-msg');
+      var reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      var cur = Math.floor(Math.random() * msgs.length);
+      el.textContent = msgs[cur];
+      var timer = setInterval(function () {
+        // Jamais deux fois le même message de suite.
+        cur = (cur + 1 + Math.floor(Math.random() * (msgs.length - 1))) % msgs.length;
+        if (reduce) { el.textContent = msgs[cur]; return; }
+        el.classList.add('fade');
+        setTimeout(function () {
+          el.textContent = msgs[cur];
+          el.classList.remove('fade');
+        }, 300);
+      }, 3500);
+
+      // Retire l'écran de chargement (fondu puis suppression), idempotent.
+      window.farkleHideSplash = function () {
+        clearInterval(timer);
+        var s = document.getElementById('splash');
+        if (!s || s.classList.contains('done')) return;
+        s.classList.add('done');
+        setTimeout(function () { s.remove(); }, 400);
+      };
+      // Filet : retrait automatique si Dart ne l'appelle jamais.
+      setTimeout(window.farkleHideSplash, 20000);
+    })();
   </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>

@@ -16,17 +16,20 @@ Widget _host(Widget child, {bool reduce = false}) => MaterialApp(
   ),
 );
 
+String _shown(WidgetTester tester) {
+  final texts = tester.widgetList<Text>(
+    find.descendant(of: find.byType(TavernLoader), matching: find.byType(Text)),
+  );
+  return texts.single.data!;
+}
+
 void main() {
   // A-74
   testWidgets('A-74 le message est exact', (tester) async {
     await tester.pumpWidget(_host(const TavernLoader()));
-    expect(
-      find.text(
-        'Vous entrez dans une taverne, mais un gros barbu vous empêche '
-        "d'accéder aux tables de jeu, patientez…",
-      ),
-      findsOneWidget,
-    );
+    expect(tavernMessages, contains(tavernMessage));
+    expect(tavernMessages.length, greaterThanOrEqualTo(10));
+    expect(_shown(tester), isIn(tavernMessages));
     expect(find.byKey(const ValueKey('tavern-die')), findsOneWidget);
   });
 
@@ -48,7 +51,28 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     expect(tester.getTopLeft(find.byKey(const ValueKey('tavern-die'))), before);
     expect(tester.hasRunningAnimations, isFalse);
-    expect(find.text(tavernMessage), findsOneWidget);
+    expect(_shown(tester), isIn(tavernMessages));
+  });
+
+  // A-109
+  testWidgets('A-109 les messages changent, sauf message explicite', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_host(const TavernLoader()));
+    final first = _shown(tester);
+    expect(tavernMessages, contains(first));
+    await tester.pump(const Duration(milliseconds: 3600));
+    await tester.pump(const Duration(milliseconds: 400));
+    final second = _shown(tester);
+    expect(tavernMessages, contains(second));
+    expect(second, isNot(first));
+    await tester.pumpWidget(const SizedBox());
+
+    await tester.pumpWidget(_host(const TavernLoader(message: 'Fixe')));
+    await tester.pump(const Duration(milliseconds: 7200));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(_shown(tester), 'Fixe');
+    await tester.pumpWidget(const SizedBox());
   });
 
   // A-77

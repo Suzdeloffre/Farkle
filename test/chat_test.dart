@@ -17,6 +17,7 @@ Future<FakeChatService> openGame(
   WidgetTester tester, {
   FakeChatService? chat,
   OnlineGameBuilder? build,
+  FakeOnlineService? online,
 }) async {
   tester.view.physicalSize = const Size(1080, 2400);
   tester.view.devicePixelRatio = 2.5;
@@ -25,8 +26,8 @@ Future<FakeChatService> openGame(
   await accounts.signIn(email: 'moi@x.fr', password: 'motdepasse');
   me = accounts.currentUser!.uid;
   accounts.pseudos[me] = 'Moi';
-  final online = FakeOnlineService()
-    ..put((build ?? (m) => sampleGame(me: m))(me));
+  online ??= FakeOnlineService();
+  online.put((build ?? (m) => sampleGame(me: m))(me));
   final service = chat ?? FakeChatService();
   await tester.pumpWidget(
     FarkleApp(
@@ -220,6 +221,55 @@ void main() {
       chat.see('g1', msg.id, 'bob');
       await tester.pumpAndSettle();
       expect(find.text('✓✓'), findsOneWidget);
+    });
+
+    testWidgets('A-106 fin de partie : le chat dit si l’autre est parti', (
+      tester,
+    ) async {
+      final online = FakeOnlineService();
+      await openGame(tester, online: online);
+      online.put(sampleGame(me: me, status: OnlineStatus.finished, winner: me));
+      online.setPresence('game:g1', {me});
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('chat-button')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Bob a quitté la partie'), findsOneWidget);
+      online.setPresence('game:g1', {me, 'bob'});
+      await tester.pumpAndSettle();
+      expect(find.text('Bob est encore sur la partie.'), findsOneWidget);
+      expect(find.textContaining('a quitté'), findsNothing);
+    });
+
+    testWidgets('A-106 partie en cours : aucune mention de départ', (
+      tester,
+    ) async {
+      final online = FakeOnlineService();
+      await openGame(tester, online: online);
+      online.setPresence('game:g1', {me});
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('chat-button')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('chat-notice')), findsNothing);
+    });
+
+    testWidgets('A-107 après l’envoi, le curseur reste dans le champ', (
+      tester,
+    ) async {
+      final chat = await openGame(tester);
+      await tester.tap(find.byKey(const ValueKey('chat-button')));
+      await tester.pumpAndSettle();
+      final input = find.byKey(const ValueKey('chat-input'));
+      bool focused() => tester.widget<TextField>(input).focusNode!.hasFocus;
+      await tester.enterText(input, 'Un');
+      await tester.tap(find.byKey(const ValueKey('chat-send')));
+      await tester.pumpAndSettle();
+      expect(focused(), isTrue);
+      // Touche « envoyer » du clavier : le champ garde aussi le focus.
+      await tester.enterText(input, 'Deux');
+      await tester.testTextInput.receiveAction(TextInputAction.send);
+      await tester.pumpAndSettle();
+      expect(focused(), isTrue);
+      expect(chat.of('g1').length, 2);
     });
 
     testWidgets('A-67 message illisible sur cet appareil', (tester) async {

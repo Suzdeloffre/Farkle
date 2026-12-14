@@ -22,7 +22,11 @@ class ChatPanel extends StatefulWidget {
     required this.onSend,
     required this.onSeen,
     this.canSend = true,
+    this.notices,
   });
+
+  /// Lines shown under the messages, such as "X left the game".
+  final ValueListenable<List<String>>? notices;
 
   final ValueListenable<List<ChatMessage>> messages;
   final String me;
@@ -41,6 +45,7 @@ class ChatPanel extends StatefulWidget {
 class _ChatPanelState extends State<ChatPanel> {
   final _controller = TextEditingController();
   final _scroll = ScrollController();
+  final _focus = FocusNode();
   final _requested = <String>{};
   bool _sending = false;
   String? _error;
@@ -56,6 +61,7 @@ class _ChatPanelState extends State<ChatPanel> {
   void dispose() {
     widget.messages.removeListener(_onMessages);
     _controller.dispose();
+    _focus.dispose();
     _scroll.dispose();
     super.dispose();
   }
@@ -90,7 +96,10 @@ class _ChatPanelState extends State<ChatPanel> {
     } on Object {
       _error = 'Envoi impossible (la partie est peut-être terminée).';
     }
-    if (mounted) setState(() => _sending = false);
+    if (!mounted) return;
+    setState(() => _sending = false);
+    // Keep the cursor in the field to write the next message right away.
+    _focus.requestFocus();
   }
 
   @override
@@ -123,14 +132,44 @@ class _ChatPanelState extends State<ChatPanel> {
                 child: ValueListenableBuilder<List<ChatMessage>>(
                   valueListenable: widget.messages,
                   builder: (context, list, _) {
-                    if (list.isEmpty) {
-                      return const Center(child: Text('Aucun message.'));
-                    }
-                    return ListView.builder(
-                      controller: _scroll,
-                      padding: const EdgeInsets.all(12),
-                      itemCount: list.length,
-                      itemBuilder: (_, i) => _bubble(list[i]),
+                    final notices = widget.notices;
+                    final messages = list.isEmpty
+                        ? const Center(child: Text('Aucun message.'))
+                        : ListView.builder(
+                            controller: _scroll,
+                            padding: const EdgeInsets.all(12),
+                            itemCount: list.length,
+                            itemBuilder: (_, i) => _bubble(list[i]),
+                          );
+                    if (notices == null) return messages;
+                    return Column(
+                      children: [
+                        Expanded(child: messages),
+                        ValueListenableBuilder<List<String>>(
+                          valueListenable: notices,
+                          builder: (_, lines, _) => Column(
+                            children: [
+                              for (final line in lines)
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 2,
+                                  ),
+                                  child: Text(
+                                    line,
+                                    key: const ValueKey('chat-notice'),
+                                    textAlign: TextAlign.center,
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      fontStyle: FontStyle.italic,
+                                      color: MedColors.textMuted,
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ],
                     );
                   },
                 ),
@@ -146,11 +185,14 @@ class _ChatPanelState extends State<ChatPanel> {
                         child: TextField(
                           key: const ValueKey('chat-input'),
                           controller: _controller,
+                          focusNode: _focus,
                           maxLength: chatMaxLength,
                           maxLengthEnforcement: MaxLengthEnforcement.enforced,
                           minLines: 1,
                           maxLines: 3,
                           textInputAction: TextInputAction.send,
+                          // Sending with the keyboard key keeps the focus.
+                          onEditingComplete: () {},
                           onSubmitted: (_) => _send(),
                           decoration: const InputDecoration(
                             hintText: 'Votre message',

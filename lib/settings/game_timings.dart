@@ -10,9 +10,13 @@ library;
 /// validation), pour qu'on voie le tour passer avant que les dés roulent.
 const henrisRollDelay = Duration(milliseconds: 800);
 
-/// Durée pendant laquelle la sélection d'Henris reste visible avant qu'il
+/// Pause entre deux dés choisis par Henris : il les prend un par un, pour
+/// qu'on voie chaque choix (surtout quand il en garde 5 ou 6).
+const henrisPickDelay = Duration(milliseconds: 450);
+
+/// Durée pendant laquelle la sélection complète d'Henris reste visible avant qu'il
 /// valide ou mette en banque.
-const henrisSelectionDelay = Duration(milliseconds: 1500);
+const henrisSelectionDelay = Duration(milliseconds: 1200);
 
 // ── Bust (jeu local et en ligne) ────────────────────────────────────────────
 

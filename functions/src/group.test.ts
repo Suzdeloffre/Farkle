@@ -289,3 +289,37 @@ describe('salons', () => {
     assert.deepEqual([...out].sort(), ['a', 'b', 'c', 'h']);
   });
 });
+
+describe('A-112 : journal, délai de groupe', () => {
+  test('A-112 délai : entrée timeout à 0 avec les étapes en cours', () => {
+    let g = trio();
+    g = applyMove(g, 'a', { type: 'roll' }, scripted([1, 2, 3, 4, 6, 6]));
+    g = applyTimeout(g);
+    assert.deepEqual(g.log, [
+      {
+        by: 'a',
+        round: 1,
+        points: 0,
+        outcome: 'timeout',
+        steps: [{ dice: [1, 2, 3, 4, 6, 6], kept: [] }],
+      },
+    ]);
+    assert.equal(g.current, 'b');
+  });
+
+  test('A-112 délai sans lancer : étapes vides ; abandon : pas d’entrée', () => {
+    let g = applyTimeout(trio());
+    assert.deepEqual(g.log?.[0].steps, []);
+    g = leaveGroup(g, 'c', 'abandoned');
+    assert.equal(g.log?.length, 1);
+  });
+
+  test('A-112 mise en banque et bust en groupe', () => {
+    let g = bank150(trio());
+    g = bust(g);
+    assert.deepEqual(g.log?.map((e) => [e.by, e.outcome, e.points]), [
+      ['a', 'banked', 150],
+      ['b', 'bust', 0],
+    ]);
+  });
+});
