@@ -7,22 +7,19 @@ import '../account/account_scope.dart';
 
 /// Version shown to the player (format x.xx). Bump it with each release and
 /// put the new entries at the top of [releaseNotes].
-const appDisplayVersion = '1.01';
+const appDisplayVersion = '1.02';
 
 /// Changes of the current version, written for players (French).
 const releaseNotes = <String>[
-  'Chat dans les parties en ligne, chiffré de bout en bout : personne d’autre '
-      'que les joueurs ne peut le lire. Il disparaît quelques minutes après la '
-      'fin de la partie.',
-  'Notifications plus fiables sur téléphone : demande d’ami, invitation et '
-      '« À vous de jouer ». Les toucher ouvre le bon écran ; dans l’appli, une '
-      'bannière apparaît en haut.',
-  'Bust plus court : environ 1,5 s au lieu de 4 s.',
-  'Henris le fou du roi lance ses dés tout de suite et montre sa sélection '
-      'un instant.',
-  'Avant de jouer contre Henris, on choisit le mode : Strict ou Didactique.',
-  'Chargement plus rapide et moins de requêtes au serveur.',
-  'Nouvel écran d’attente à l’entrée de la taverne.',
+  'Nouveau bouton « Scores » à côté de « Règles » : les totaux et le détail '
+      'des derniers tours (dés lancés, dés gardés, points), pour voir ce qu’a '
+      'fait l’autre joueur pendant votre absence.',
+  'En local, plus de tableau des scores entre les tours : le jeu enchaîne.',
+  'Bust : l’encart ne montre que les dés relancés qui ont fait perdre le tour.',
+  'Henris le fou du roi choisit ses dés un par un : on voit chaque choix.',
+  'Chat : en fin de partie, on sait si l’autre joueur est encore là ; le '
+      'curseur reste dans le champ après l’envoi.',
+  'Un seul écran de chargement, avec des messages de taverne au hasard.',
 ];
 
 /// Remembers the last version whose notes the player has closed.
